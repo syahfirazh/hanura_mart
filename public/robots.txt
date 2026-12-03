@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /stokis
+Disallow: /owner
+Disallow: /pac
+Disallow: /cart
+Disallow: /checkout
+Disallow: /pembayaran
+Disallow: /riwayat
+
+Sitemap: https://geraipangannurani.id/sitemap.xml

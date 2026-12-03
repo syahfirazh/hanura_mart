@@ -1,0 +1,8 @@
+---
+deployment:
+  tasks:
+    - export APPPATH=/home/geraipan/laravel_gpn
+    - export PUBPATH=/home/geraipan/public_html
+    - /usr/bin/rsync -av --delete --exclude='.git*' --exclude='.cpanel.yml' --exclude='.env' --exclude='vendor' --exclude='node_modules' --exclude='storage' --exclude='public' ./ $APPPATH/
+    - /usr/bin/rsync -av --delete --exclude='index.php' --exclude='.htaccess' --exclude='storage' --exclude='robots.txt' --exclude='sitemap.xml' ./public/ $PUBPATH/
+    - cd $APPPATH && /usr/local/bin/php artisan config:clear && /usr/local/bin/php artisan route:clear && /usr/local/bin/php artisan view:clear && /usr/local/bin/php artisan config:cache && /usr/local/bin/php artisan route:cache && /usr/local/bin/php artisan view:cache
