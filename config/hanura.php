@@ -7,7 +7,7 @@ return [
     'short'    => env('STORE_SHORT', 'GPN'),
     'tagline'  => env('STORE_TAGLINE', 'Gerai Pangan Nurani'),
     'logo'     => env('STORE_LOGO', 'img/brand/gpn.png'),
-    'address'  => env('STORE_ADDRESS', 'Jl. Subangjaya Blok 68A, Kel. Subangjaya, Kec. Cikole, Kota Sukabumi, Jawa Barat 43112'),
+    'address'  => env('STORE_ADDRESS', 'Subang Jaya, Cikole Sukabumi Jawa Barat 43112'),
     'phone'    => env('STORE_PHONE', '+62 831-8747-4308'),
     'email'    => env('STORE_EMAIL', 'halo@geraipangannurani.id'),
     // Nomor WhatsApp admin / contact person (format internasional tanpa +)

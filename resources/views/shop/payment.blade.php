@@ -123,7 +123,7 @@
                         <i class="fa-solid fa-qrcode mr-2"></i>Lihat QRIS
                     </button>
                     <a href="{{ asset('img/qris.JPEG') }}"
-                       download="QRIS-Gerai-Pangan-HANURA.jpeg"
+                       download="QRIS-Gerai-Pangan-Nurani.jpeg"
                        class="btn-press bg-gold hover:bg-amber-400 text-forest px-5 py-3 rounded-2xl text-sm font-bold">
                         <i class="fa-solid fa-download mr-2"></i>Download QRIS
                     </a>
@@ -219,7 +219,7 @@
         </div>
         <div class="flex justify-end gap-2">
             <a href="{{ asset('img/qris.JPEG') }}"
-               download="QRIS-Gerai-Pangan-HANURA.jpeg"
+               download="QRIS-Gerai-Pangan-Nurani.jpeg"
                class="btn-press bg-gold text-forest px-4 py-2.5 rounded-xl text-xs font-bold">
                 <i class="fa-solid fa-download mr-1.5"></i>Download QRIS
             </a>

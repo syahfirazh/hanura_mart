@@ -179,8 +179,7 @@ class SimplePdf
             $objs[$contentNo] = '<< /Length ' . strlen($stream) . " >>\nstream\n" . $stream . "endstream";
         }
         $info = count($objs) + 1;
-        $objs[$info] = '<< /Title (' . self::esc($title) . ') /Producer (Hanura Management System) >>';
-
+        $objs[$info] = '<< /Title (' . self::esc($title) . ') /Producer (Gerai Pangan Nurani) >>';
         $out = "%PDF-1.4\n";
         $offsets = [];
         foreach ($objs as $no => $body) {

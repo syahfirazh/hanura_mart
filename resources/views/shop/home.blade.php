@@ -26,13 +26,15 @@
                 <div><p class="font-num font-bold text-3xl text-white">QRIS</p><p class="text-xs text-sage font-semibold">Bayar instan</p></div>
             </div>
         </div>
-        <div class="order-1 lg:order-2 relative reveal flex justify-center">
+        <div class="order-1 lg:order-2 relative reveal flex justify-center px-6">
             <div class="absolute inset-10 bg-gold/25 rounded-full blur-3xl"></div>
-            <img src="{{ asset('img/brand/hanura.png') }}" alt="Logo Partai Hanura" class="relative w-64 md:w-80 float-y drop-shadow-2xl">
-            <div class="absolute left-2 md:left-10 bottom-0 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-2s">
-                <img src="{{ asset('img/brand/gph.png') }}" class="w-12 h-12 rounded-full" alt="GPH"><span class="text-[11px] font-extrabold text-forest leading-tight">GPH<br><span class="text-slate-400 font-semibold">Gerai Pangan Hemat</span></span></div>
-            <div class="absolute right-2 md:right-8 top-4 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-4s">
-                <img src="{{ asset('img/brand/gpn.png') }}" class="w-12 h-12 rounded-full" alt="GPN"><span class="text-[11px] font-extrabold text-forest leading-tight">GPN<br><span class="text-slate-400 font-semibold">Gerai Pangan Nurani</span></span></div>
+            <img src="{{ asset('img/brand/hanura.png') }}" alt="Logo Gerai Pangan Nurani" class="relative w-64 md:w-80 float-y drop-shadow-2xl">
+            <div class="absolute -left-2 md:-left-8 bottom-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-2s">
+                <img src="{{ asset('img/brand/gph.png') }}" class="w-12 h-12 rounded-full" alt="GPH"><span class="text-[11px] font-extrabold text-forest leading-tight">GPH<br><span class="text-slate-400 font-semibold">Gerai Pangan Hemat</span></span>
+            </div>
+            <div class="absolute -right-4 md:-right-20 top-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-4s">
+                <img src="{{ asset('img/brand/gpn.png') }}" class="w-12 h-12 rounded-full" alt="GPN"><span class="text-[11px] font-extrabold text-forest leading-tight">GPN<br><span class="text-slate-400 font-semibold">Gerai Pangan Nurani</span></span>
+            </div>
         </div>
     </div>
 </section>
@@ -144,7 +146,7 @@
         <img src="{{ asset('img/brand/hanura.png') }}" alt="" class="absolute -right-6 -bottom-8 h-56 opacity-20 rotate-6">
         <div class="relative"><h2 class="text-3xl font-extrabold text-forest">Ada pertanyaan? Hubungi kami.</h2>
             <p class="text-forest/80 mt-2 font-medium">{{ config('hanura.address') }} · {{ config('hanura.phone') }}</p></div>
-        <a href="https://wa.me/{{ config('hanura.whatsapp') }}" target="_blank" rel="noopener" class="relative btn-press bg-forest text-white px-8 py-4 rounded-2xl font-extrabold"><i class="fa-brands fa-whatsapp mr-2"></i>Chat WhatsApp</a>
+        <a href="https://wa.me/{{ config('hanura.whatsapp') }}?text={{ rawurlencode('Halo Admin ' . config('hanura.name', 'Gerai Pangan Nurani') . ', permisi. Saya ingin bertanya mengenai informasi produk, harga, maupun layanan pemesanan di Gerai Pangan Nurani. Mohon bantuannya ya, terima kasih.') }}" target="_blank" rel="noopener" class="relative btn-press bg-forest text-white px-8 py-4 rounded-2xl font-extrabold"><i class="fa-brands fa-whatsapp mr-2"></i>Chat WhatsApp</a>
     </div>
 </section>
 @endsection

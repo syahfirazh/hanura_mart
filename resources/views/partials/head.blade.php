@@ -28,7 +28,7 @@
         'email' => config('hanura.email', 'halo@geraipangannurani.id'),
         'address' => [
             '@type' => 'PostalAddress',
-            'streetAddress' => 'Jl. Subangjaya Blok 68A, Kel. Subangjaya, Kec. Cikole',
+            'streetAddress' => 'Subang Jaya, Kec. Cikole',
             'addressLocality' => 'Kota Sukabumi',
             'addressRegion' => 'Jawa Barat',
             'postalCode' => '43112',

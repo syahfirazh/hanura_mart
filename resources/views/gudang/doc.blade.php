@@ -28,7 +28,7 @@ table{width:100%;border-collapse:collapse;margin-top:22px;font-size:13px}th{back
 </div>
 <div class="sheet">
     <div class="head">
-        <div class="brand"><img class="l" src="{{ asset('img/brand/hanura.png') }}" alt="Hanura"><div><b>HANURA</b>
+        <div class="brand"><img class="l" src="{{ asset('img/brand/hanura.png') }}" alt="Logo Gerai Pangan Nurani"><div>
             <div class="gg"><img src="{{ asset('img/brand/gph.png') }}" alt="GPH">GPH <i>|</i> <img src="{{ asset('img/brand/gpn.png') }}" alt="GPN">GPN</div></div></div>
         <div class="r"><h1>INVOICE STOKIS</h1><div class="num">{{ $tx->number }}</div><div class="num">{{ $tx->created_at->format('d/m/Y H:i') }}</div><span class="tag">{{ $tx->type === 'in' ? 'BARANG MASUK GUDANG' : 'BARANG KELUAR GUDANG' }}</span></div>
     </div>

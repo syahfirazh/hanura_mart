@@ -4,7 +4,7 @@
         <div class="grid md:grid-cols-4 gap-10">
             <div class="md:col-span-2 space-y-4">
                 @include('partials.brand', ['size' => 'lg', 'dark' => true])
-                <p class="text-sm leading-relaxed max-w-md">{{ config('hanura.name') }} — gerai pangan hemat kolaborasi Partai Hanura, GPH (Gerai Pangan Hemat) dan GPN (Gerai Pangan Nurani). Kebutuhan pokok berkualitas dengan harga bersahabat, untuk rakyat.</p>
+                <p class="text-sm leading-relaxed max-w-md">Gerai Pangan Nurani &amp; Gerai Pangan Hemat menyediakan kebutuhan pokok berkualitas dengan harga bersahabat dan hemat untuk rakyat. Yang Berpihak Kepada Daerah dan Rakyat.</p>
                 <div class="flex items-center gap-3">
                     <img src="{{ asset('img/brand/gph.png') }}" alt="Gerai Pangan Hemat" class="h-14 w-14 rounded-full">
                     <img src="{{ asset('img/brand/gpn.png') }}" alt="Gerai Pangan Nurani" class="h-14 w-14 rounded-full">
@@ -25,8 +25,8 @@
                 <ul class="space-y-3 text-sm">
                     <li><i class="fa-solid fa-location-dot w-5 text-gold"></i>{{ config('hanura.address') }}</li>
                     <li>
-                        <a href="https://wa.me/{{ config('hanura.whatsapp') }}?text={{ rawurlencode('Halo ' . config('hanura.name') . ', saya ingin menghubungi kontak person terkait layanan & produk.') }}"
-                           target="_blank" rel="noopener" class="hover:text-white inline-flex items-center">
+                        <a href="https://wa.me/{{ config('hanura.whatsapp') }}?text={{ rawurlencode('Halo Admin ' . config('hanura.name') . ', saya ingin terhubung dengan kontak person terkait layanan, informasi stok, maupun pemesanan produk. Mohon informasinya ya, terima kasih.') }}"
+   target="_blank" rel="noopener" class="hover:text-white inline-flex items-center">
                             <i class="fa-brands fa-whatsapp w-5 text-gold"></i>{{ config('hanura.phone') }}
                         </a>
                     </li>

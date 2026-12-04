@@ -12,7 +12,7 @@
     <div class="grid md:grid-cols-2 gap-8 mt-10">
         <div class="reveal bg-white rounded-[2rem] p-8 border border-forest/5">
             <h2 class="font-display font-extrabold text-2xl">Siapa Kami</h2>
-            <p class="text-slate-600 mt-3 leading-relaxed">{{ config('hanura.name') }} adalah gerai pangan kolaborasi Partai Hanura, GPH (Gerai Pangan Hemat — Perempuan Tani HKTI Jawa Barat) dan GPN (Gerai Pangan Nurani: ketulusan &amp; kualitas pangan kita). Kami menyediakan kebutuhan pokok untuk pembeli umum maupun pembelian borongan oleh PAC.</p>
+            <p class="text-slate-600 mt-3 leading-relaxed">Gerai Pangan Nurani (GPN) &amp; Gerai Pangan Hemat (GPH) menyediakan kebutuhan pokok berkualitas dengan harga bersahabat dan hemat untuk rakyat. Kami melayani pembeli umum maupun pembelian borongan oleh PAC.</p>
         </div>
         <div class="reveal bg-lime rounded-[2rem] p-8" data-delay="2">
             <h2 class="font-display font-extrabold text-2xl">Komitmen Kami</h2>

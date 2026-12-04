@@ -29,7 +29,7 @@ td{padding:10px 12px;border-bottom:1px solid #eee}.tot{margin-left:auto;width:30
 </div>
 <div class="sheet">
     <div class="head">
-        <div class="brand"><img src="{{ asset('img/brand/hanura.png') }}" alt="Hanura"><div><b>HANURA</b><small>GPH &nbsp;|&nbsp; GPN</small></div></div>
+        <div class="brand"><img src="{{ asset('img/brand/hanura.png') }}" alt="Logo Gerai Pangan Nurani"><div><small>GPH &nbsp;|&nbsp; GPN</small></div></div>
         <div class="r"><h1>INVOICE</h1><div style="font-weight:700;color:#FFE5A3">{{ $order->invoice_no }}</div>
             <span class="tag">{{ $order->channel === 'pac' ? 'INVOICE BORONGAN PAC' : ($order->channel === 'pos' ? 'STRUK KASIR (POS)' : ($order->channel === 'program' ? 'PENJUALAN PROGRAM' : 'PEMBELIAN ONLINE')) }}</span></div>
     </div>

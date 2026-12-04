@@ -247,7 +247,7 @@ class WhatsappService
                 'to'                => $to,
                 'type'              => 'template',
                 'template'          => [
-                    'name'       => env('WHATSAPP_OTP_TEMPLATE', 'otp_hanura'),
+                    'name'       => env('WHATSAPP_OTP_TEMPLATE', 'otp_gpn'),
                     'language'   => ['code' => $cfg['language']],
                     'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => $code]]]],
                 ],

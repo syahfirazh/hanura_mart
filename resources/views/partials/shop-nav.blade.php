@@ -10,7 +10,7 @@
 @endphp
 <nav style="position: fixed; top: 0; left: 0; right: 0; z-index: 9990;" class="px-3 md:px-6 py-3 pointer-events-none">
     <div class="pointer-events-auto max-w-7xl mx-auto bg-white backdrop-blur-md rounded-2xl px-4 md:px-6 py-2.5 flex justify-between items-center shadow-lg shadow-forest/15 border border-lime">
-        <a href="{{ route('home') }}" class="shrink-0" aria-label="Beranda Gerai Pangan HANURA">@include('partials.brand')</a>
+        <a href="{{ route('home') }}" class="shrink-0" aria-label="Beranda Gerai Pangan Nurani">@include('partials.brand')</a>
 
         <div class="hidden lg:flex gap-7 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-600 items-center">
             @foreach ($links as [$label, $url, $active])

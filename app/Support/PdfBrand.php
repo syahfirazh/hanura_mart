@@ -3,7 +3,7 @@
 namespace App\Support;
 
 /**
- * Kop PDF berlogo: logo Partai Hanura + identitas GPH | GPN (logo asli), dipakai
+ * Kop PDF berlogo: logo + identitas GPH | GPN, dipakai
  * oleh invoice, laporan, dan invoice stokis.
  */
 class PdfBrand
@@ -27,10 +27,10 @@ class PdfBrand
         $gold = [245, 160, 33];
         $gray = [100, 110, 105];
 
-        // Logo Partai Hanura (rasio asli 236x260)
+        // Logo (rasio asli 236x260)
         $pdf->image($dir . '/pdf-hanura.jpg', $L, 16, 52.6, 58);
         $x = $L + 52.6 + 10;
-        $pdf->text($x, 20, 'HANURA', 24, true, 'L', 0, $green);
+        $pdf->text($x, 20, 'GPN', 24, true, 'L', 0, $green);
         // GPH | GPN (logo asli kecil)
         $pdf->image($dir . '/pdf-gph.jpg', $x, 52, 15, 15);
         $pdf->text($x + 19, 55, 'GPH', 9, true, 'L', 0, $green);

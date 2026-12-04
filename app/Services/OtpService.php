@@ -35,7 +35,7 @@ class OtpService
             'expires_at'  => now()->addMinutes((int) config('hanura.otp.ttl', 5)),
         ]);
 
-        $text = "Kode verifikasi Gerai Pangan HANURA Anda: {$code}. Berlaku " . config('hanura.otp.ttl', 5) . ' menit. Jangan bagikan kode ini kepada siapa pun.';
+        $text = "Kode verifikasi Gerai Pangan Nurani Anda: {$code}. Berlaku " . config('hanura.otp.ttl', 5) . ' menit. Jangan bagikan kode ini kepada siapa pun.';
         $driver = config('hanura.otp.driver', 'log');
         if ($driver === 'whatsapp') {
             $this->wa->sendOtp($customer->phone, $code, $text);
