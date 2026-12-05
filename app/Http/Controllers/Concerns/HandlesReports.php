@@ -12,8 +12,8 @@ use App\Support\SimpleXlsx;
 use Illuminate\Http\Request;
 
 /**
- * Laporan penjualan bersama untuk Admin & Owner (prefix rute berbeda: admin.reports / owner.reports).
- * Owner hanya melihat; tidak ada data modal/laba.
+- Laporan penjualan bersama untuk Admin & Owner (prefix rute berbeda: admin.reports / owner.reports).
+- Owner hanya melihat; tidak ada data modal/laba.
  */
 trait HandlesReports
 {
@@ -105,7 +105,9 @@ trait HandlesReports
                 strtoupper($o->paymentMethod?->code ?? '-'), (int) $o->items_qty, (int) $o->grand_total,
             ]);
         }
-        $path = SimpleXlsx::build('Laporan Penjualan', $rows, $bold);
+
+        $logoPath = public_path('img/brand/hanura.png');
+        $path = SimpleXlsx::build('Laporan Penjualan', $rows, $bold, file_exists($logoPath) ? $logoPath : null);
         return response()->download($path, 'laporan-penjualan-' . now()->format('Ymd-His') . '.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend(true);

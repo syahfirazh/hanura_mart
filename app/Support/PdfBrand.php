@@ -3,17 +3,17 @@
 namespace App\Support;
 
 /**
- * Kop PDF berlogo: logo + identitas GPH | GPN, dipakai
- * oleh invoice, laporan, dan invoice stokis.
+ * Kop PDF berlogo: logo singa di atas, lalu ikon bulat hijau + GPH | ikon bulat emas + GPN
+ * sejajar di bawahnya tanpa teks "Gerai Pangan Nurani".
  */
 class PdfBrand
 {
     /** Konten dokumen dimulai pada Y >= nilai ini. */
-    public const HEADER_H = 106;
+    public const HEADER_H = 108;
 
     /**
-     * @param string      $title judul dokumen di kanan (mis. INVOICE)
-     * @param string|null $line1 baris kanan 1 (mis. nomor dokumen)
+     * @param string      $title judul dokumen di kanan (mis. INVOICE / LAPORAN PENJUALAN)
+     * @param string|null $line1 baris kanan 1 (mis. nomor dokumen / periode)
      * @param string|null $line2 baris kanan 2
      * @param string|null $tag   label kecil (mis. INVOICE BORONGAN PAC)
      */
@@ -27,19 +27,66 @@ class PdfBrand
         $gold = [245, 160, 33];
         $gray = [100, 110, 105];
 
-        // Logo (rasio asli 236x260)
-        $pdf->image($dir . '/pdf-hanura.jpg', $L, 16, 52.6, 58);
-        $x = $L + 52.6 + 10;
-        $pdf->text($x, 20, 'GPN', 24, true, 'L', 0, $green);
-        // GPH | GPN (logo asli kecil)
-        $pdf->image($dir . '/pdf-gph.jpg', $x, 52, 15, 15);
-        $pdf->text($x + 19, 55, 'GPH', 9, true, 'L', 0, $green);
-        $pdf->text($x + 47, 54, '|', 11, true, 'L', 0, $gold);
-        $pdf->image($dir . '/pdf-gpn.jpg', $x + 58, 52, 15, 15);
-        $pdf->text($x + 77, 55, 'GPN', 9, true, 'L', 0, $green);
-        $pdf->text($x, 72, strtoupper((string) config('hanura.name')), 7, false, 'L', 0, $gray);
+        $resolveAsset = static function (string $baseName) use ($dir): ?string {
+            foreach ([$baseName . '.jpg', $baseName . '.jpeg', $baseName . '.png'] as $candidate) {
+                $full = $dir . '/' . $candidate;
+                if (is_file($full)) {
+                    return $full;
+                }
+            }
+            return null;
+        };
 
-        $pdf->text($L, 18, $title, 21, true, 'R', $boxW, $green);
+        // Lebar total blok badge GPH | GPN di bawah logo singa
+        $iconSize = 18;
+        $gphTextW = $pdf->width('GPH', 9.5, true);
+        $gpnTextW = $pdf->width('GPN', 9.5, true);
+        $pipeW = $pdf->width('|', 11, true);
+
+        $gapIconText = 4;
+        $gapToPipe = 7;
+        $gapAfterPipe = 7;
+
+        $rowW = $iconSize + $gapIconText + $gphTextW
+              + $gapToPipe + $pipeW + $gapAfterPipe
+              + $iconSize + $gapIconText + $gpnTextW;
+
+        $rowX = $L;
+        $lionW = 36;
+        $lionH = 38;
+        $lionX = $rowX + ($rowW - $lionW) / 2;
+        $lionY = 12;
+
+        // 1. Logo Singa di atas (rata tengah terhadap baris GPH | GPN)
+        $lionPath = $resolveAsset('pdf-hanura') ?? $resolveAsset('hanura');
+        if ($lionPath) {
+            $pdf->image($lionPath, $lionX, $lionY, $lionW, $lionH);
+        }
+
+        // 2. Baris bawah: [Ikon GPH] GPH | [Ikon GPN] GPN
+        $rowY = $lionY + $lionH + 7;
+        $cursorX = $rowX;
+
+        $gphPath = $resolveAsset('pdf-gph') ?? $resolveAsset('gph');
+        if ($gphPath) {
+            $pdf->image($gphPath, $cursorX, $rowY - 2, $iconSize, $iconSize);
+        }
+        $cursorX += $iconSize + $gapIconText;
+        $pdf->text($cursorX, $rowY + 1, 'GPH', 9.5, true, 'L', 0, $green);
+        $cursorX += $gphTextW + $gapToPipe;
+
+        $pdf->text($cursorX, $rowY, '|', 11, true, 'L', 0, $gold);
+        $cursorX += $pipeW + $gapAfterPipe;
+
+        $gpnPath = $resolveAsset('pdf-gpn') ?? $resolveAsset('gpn');
+        if ($gpnPath) {
+            $pdf->image($gpnPath, $cursorX, $rowY - 2, $iconSize, $iconSize);
+        }
+        $cursorX += $iconSize + $gapIconText;
+        $pdf->text($cursorX, $rowY + 1, 'GPN', 9.5, true, 'L', 0, $green);
+
+        // Bagian kanan header (judul & informasi dokumen)
+        $pdf->text($L, 18, $title, 20, true, 'R', $boxW, $green);
         if ($line1) {
             $pdf->text($L, 46, $line1, 10, true, 'R', $boxW, $gray);
         }
@@ -48,10 +95,12 @@ class PdfBrand
         }
         if ($tag) {
             $tw = $pdf->width($tag, 7.5, true) + 14;
-            $pdf->rect($W - $L - $tw, 74, $tw, 14, $gold);
-            $pdf->text($W - $L - $tw, 77, $tag, 7.5, true, 'C', $tw, $green);
+            $pdf->rect($W - $L - $tw, 75, $tw, 14, $gold);
+            $pdf->text($W - $L - $tw, 78, $tag, 7.5, true, 'C', $tw, $green);
         }
-        $pdf->rect(0, 92, $W, 3, $green);
-        $pdf->rect(0, 95, $W, 3, $gold);
+
+        // Garis pembatas hijau & emas
+        $pdf->rect(0, 94, $W, 3, $green);
+        $pdf->rect(0, 97, $W, 3, $gold);
     }
 }

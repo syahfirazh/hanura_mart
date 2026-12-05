@@ -3,7 +3,7 @@
 namespace App\Support;
 
 /**
- * Penulis PDF sederhana (teks, garis, kotak) tanpa library tambahan.
+ * Penulis PDF sederhana (teks, garis, kotak, gambar) tanpa library tambahan.
  * Font bawaan PDF (Helvetica / Helvetica-Bold), ukuran A4. Koordinat Y dihitung dari ATAS halaman.
  */
 class SimplePdf
@@ -24,7 +24,7 @@ class SimplePdf
     /** @var string[] */
     protected array $pages = [];
     protected int $cur = -1;
-    /** @var array<string,array{name:string,w:int,h:int,data:string}> gambar JPEG yang dipakai */
+    /** @var array<string,array{name:string,w:int,h:int,filter:string,data:string}> gambar yang dipakai */
     protected array $images = [];
 
     public function __construct()
@@ -90,18 +90,59 @@ class SimplePdf
     }
 
     /**
-     * Sisipkan gambar JPEG (DCTDecode). $w/$h dalam poin; bila $h kosong, dihitung dari rasio asli.
-     * Mengembalikan [lebar, tinggi] yang dipakai, atau [0, 0] bila berkas tidak ada / bukan JPEG.
+     * Sisipkan gambar JPEG atau PNG. $w/$h dalam poin; bila $h kosong, dihitung dari rasio asli.
+     * Mengembalikan [lebar, tinggi] yang dipakai, atau [0, 0] bila berkas tidak ada / tidak didukung.
      */
     public function image(string $path, float $x, float $yTop, float $w, ?float $h = null): array
     {
         if (!isset($this->images[$path])) {
             $info = is_file($path) ? @getimagesize($path) : false;
-            if (!$info || ($info[2] ?? 0) !== IMAGETYPE_JPEG) {
+            $type = $info[2] ?? 0;
+
+            if (!$info || !in_array($type, [IMAGETYPE_JPEG, IMAGETYPE_PNG], true)) {
                 return [0, 0];
             }
-            $this->images[$path] = ['name' => 'Im' . (count($this->images) + 1), 'w' => (int) $info[0], 'h' => (int) $info[1], 'data' => (string) file_get_contents($path)];
+
+            if ($type === IMAGETYPE_JPEG) {
+                $this->images[$path] = [
+                    'name'   => 'Im' . (count($this->images) + 1),
+                    'w'      => (int) $info[0],
+                    'h'      => (int) $info[1],
+                    'filter' => 'DCTDecode',
+                    'data'   => (string) file_get_contents($path),
+                ];
+            } else {
+                if (!function_exists('imagecreatefrompng')) {
+                    return [0, 0];
+                }
+                $src = @imagecreatefrompng($path);
+                if (!$src) {
+                    return [0, 0];
+                }
+                $pw = imagesx($src);
+                $ph = imagesy($src);
+                $canvas = imagecreatetruecolor($pw, $ph);
+                $white = imagecolorallocate($canvas, 255, 255, 255);
+                imagefilledrectangle($canvas, 0, 0, $pw, $ph, $white);
+                imagecopy($canvas, $src, 0, 0, 0, 0, $pw, $ph);
+
+                ob_start();
+                imagejpeg($canvas, null, 92);
+                $jpgData = (string) ob_get_clean();
+
+                imagedestroy($src);
+                imagedestroy($canvas);
+
+                $this->images[$path] = [
+                    'name'   => 'Im' . (count($this->images) + 1),
+                    'w'      => $pw,
+                    'h'      => $ph,
+                    'filter' => 'DCTDecode',
+                    'data'   => $jpgData,
+                ];
+            }
         }
+
         $img = $this->images[$path];
         $h ??= $w * $img['h'] / $img['w'];
         $y = self::H - $yTop - $h;
@@ -151,7 +192,6 @@ class SimplePdf
         $n = count($this->pages);
         $imgs = array_values($this->images);
         $imgCount = count($imgs);
-        // 1 Catalog, 2 Pages, 3 F1, 4 F2, 5.. gambar, lalu pasangan (page, content), terakhir Info
         $first = 5 + $imgCount;
         $kids = [];
         for ($i = 0; $i < $n; $i++) {
@@ -166,8 +206,14 @@ class SimplePdf
         $objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
         $objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
         foreach ($imgs as $k => $im) {
-            $objs[5 + $k] = sprintf("<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream",
-                $im['w'], $im['h'], strlen($im['data']), $im['data']);
+            $objs[5 + $k] = sprintf(
+                "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /%s /Length %d >>\nstream\n%s\nendstream",
+                $im['w'],
+                $im['h'],
+                $im['filter'] ?? 'DCTDecode',
+                strlen($im['data']),
+                $im['data']
+            );
         }
         for ($i = 0; $i < $n; $i++) {
             $pageNo = $first + $i * 2;

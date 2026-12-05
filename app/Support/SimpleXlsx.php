@@ -5,41 +5,51 @@ namespace App\Support;
 use ZipArchive;
 
 /**
- * Pembuat berkas .xlsx sederhana tanpa library tambahan (memakai ZipArchive bawaan PHP).
- * Cukup untuk tabel laporan: teks dan angka, header tebal.
+ * Pembuat berkas .xlsx dengan tata letak bersih, header penuh, perataan jelas, dan logo kop.
  */
 class SimpleXlsx
 {
     /**
-     * @param array<int,array<int,mixed>> $rows  baris pertama dianggap header
-     * @return string path berkas sementara
+     * @param array<int,array<int,mixed>> $rows
+     * @param array<int,int> $boldRows indeks baris (0-based) yang dicetak tebal / header
+     * @param string|null $logoPath path absolut PNG logo untuk disisipkan di kiri atas
      */
-    public static function build(string $sheetName, array $rows, array $boldRows = [0]): string
+    public static function build(string $sheetName, array $rows, array $boldRows = [0], ?string $logoPath = null): string
     {
         if (!class_exists(ZipArchive::class)) {
-            throw new \RuntimeException('Ekstensi PHP "zip" belum aktif. Aktifkan extension=zip di php.ini (Laragon: Menu > PHP > Extensions > zip).');
+            throw new \RuntimeException('Ekstensi PHP "zip" belum aktif. Aktifkan extension=zip di php.ini.');
         }
 
+        $hasLogo = $logoPath !== null && is_file($logoPath);
         $path = tempnam(sys_get_temp_dir(), 'fmx');
         $zip = new ZipArchive();
         $zip->open($path, ZipArchive::OVERWRITE);
 
-        $zip->addFromString('[Content_Types].xml',
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        // 1. [Content_Types].xml
+        $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
             . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            . '<Default Extension="xml" ContentType="application/xml"/>';
+        if ($hasLogo) {
+            $contentTypes .= '<Default Extension="png" ContentType="image/png"/>';
+        }
+        $contentTypes .= '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
             . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-            . '</Types>');
+            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+        if ($hasLogo) {
+            $contentTypes .= '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+        }
+        $contentTypes .= '</Types>';
+        $zip->addFromString('[Content_Types].xml', $contentTypes);
 
+        // 2. _rels/.rels
         $zip->addFromString('_rels/.rels',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
             . '</Relationships>');
 
+        // 3. xl/workbook.xml & rels
         $safeName = htmlspecialchars(mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]/', ' ', $sheetName), 0, 31), ENT_XML1);
         $zip->addFromString('xl/workbook.xml',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -53,46 +63,299 @@ class SimpleXlsx
             . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
             . '</Relationships>');
 
-        // style 0 = normal, 1 = header tebal, 2 = angka #,##0
+        // Identifikasi indeks baris untuk pemetaan style yang konsisten
+        $normalizedRows = array_values($rows);
+        $sectionTitleRows = [];
+        $tableHeaderSpan = []; // ri => jumlah kolom header blok tersebut
+        $summaryValueRows = [];
+        $zebraDataRows = [];
+
+        $inSummary = false;
+        $dataCounter = 0;
+
+        foreach ($normalizedRows as $ri => $row) {
+            $isBold = in_array($ri, $boldRows, true);
+            $nonEmpty = array_filter($row, fn ($v) => $v !== null && $v !== '');
+            $countNonEmpty = count($nonEmpty);
+
+            if ($ri >= 3 && $countNonEmpty === 1 && isset($row[0]) && strtoupper(trim((string) $row[0])) === 'RINGKASAN') {
+                $sectionTitleRows[] = $ri;
+                $inSummary = true;
+                continue;
+            }
+
+            if ($countNonEmpty === 0) {
+                $inSummary = false;
+                $dataCounter = 0;
+                continue;
+            }
+
+            if ($inSummary && !$isBold && $ri > 3) {
+                $summaryValueRows[] = $ri;
+                continue;
+            }
+
+            if ($isBold && $ri >= 3) {
+                // Header tabel multi-kolom (mis. PRODUK TERLARIS | Jumlah | Omzet)
+                $lastNonEmptyIdx = 0;
+                foreach ($row as $ci => $val) {
+                    if ($val !== null && $val !== '') {
+                        $lastNonEmptyIdx = $ci;
+                    }
+                }
+                if ($lastNonEmptyIdx >= 1) {
+                    $tableHeaderSpan[$ri] = $lastNonEmptyIdx + 1;
+                } else {
+                    $sectionTitleRows[] = $ri;
+                }
+                $dataCounter = 0;
+                continue;
+            }
+
+            if (!$isBold && $ri >= 3) {
+                if ($dataCounter % 2 === 1) {
+                    $zebraDataRows[] = $ri;
+                }
+                $dataCounter++;
+            }
+        }
+
+        // 4. xl/styles.xml
+        // Fonts:
+        //   0 = Calibri 11 normal (#1E293B)
+        //   1 = Calibri 11 bold (#0F172A)
+        //   2 = Calibri 16 bold (#14532D) -> Judul Laporan
+        //   3 = Calibri 11.5 bold putih (#FFFFFF) -> Header Tabel
+        //   4 = Calibri 11.5 bold (#14532D) -> Judul Bagian (RINGKASAN)
+        // Fills:
+        //   0 = none
+        //   1 = gray125 (wajib ada di OpenXML)
+        //   2 = hijau tua (#14532D) -> Header Tabel
+        //   3 = hijau lembut (#ECFDF5) -> Judul Bagian / Highlight
+        //   4 = zebra sangat lembut (#F8FAFC) -> Baris genap tabel data
+        // Borders:
+        //   0 = none
+        //   1 = thin #CBD5E1 (all sides)
+        //   2 = bottom medium #14532D (header tabel)
+        // CellXfs:
+        //   0 = Teks biasa rata kiri (indent 1, border tipis)
+        //   1 = Judul utama 16pt bold
+        //   2 = Header tabel teks rata kiri (hijau tua, font putih bold, border bawah tegas)
+        //   3 = Header tabel angka rata kanan (hijau tua, font putih bold, border bawah tegas)
+        //   4 = Subjudul bagian (hijau lembut, bold, border tipis)
+        //   5 = Angka normal #,##0 rata kanan (border tipis)
+        //   6 = Angka bold #,##0 rata kanan (border tipis)
+        //   7 = Label/meta bold rata kiri (tanpa border untuk baris 1-2, border tipis untuk ringkasan)
+        //   8 = Teks biasa rata kiri zebra (#F8FAFC, indent 1, border tipis)
+        //   9 = Angka normal #,##0 rata kanan zebra (#F8FAFC, border tipis)
         $zip->addFromString('xl/styles.xml',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
-            . '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
-            . '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+            . '<fonts count="5">'
+            . '<font><sz val="11"/><name val="Calibri"/><color rgb="FF1E293B"/></font>'
+            . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF0F172A"/></font>'
+            . '<font><b/><sz val="16"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
+            . '<font><b/><sz val="11.5"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>'
+            . '<font><b/><sz val="11.5"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
+            . '</fonts>'
+            . '<fills count="5">'
+            . '<fill><patternFill patternType="none"/></fill>'
+            . '<fill><patternFill patternType="gray125"/></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FF14532D"/><bgColor indexed="64"/></patternFill></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/><bgColor indexed="64"/></patternFill></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>'
+            . '</fills>'
+            . '<borders count="3">'
+            . '<border><left/><right/><top/><bottom/><diagonal/></border>'
+            . '<border>'
+            . '<left style="thin"><color rgb="FFCBD5E1"/></left>'
+            . '<right style="thin"><color rgb="FFCBD5E1"/></right>'
+            . '<top style="thin"><color rgb="FFCBD5E1"/></top>'
+            . '<bottom style="thin"><color rgb="FFCBD5E1"/></bottom>'
+            . '<diagonal/>'
+            . '</border>'
+            . '<border>'
+            . '<left style="thin"><color rgb="FF166534"/></left>'
+            . '<right style="thin"><color rgb="FF166534"/></right>'
+            . '<top style="thin"><color rgb="FF14532D"/></top>'
+            . '<bottom style="medium"><color rgb="FF14532D"/></bottom>'
+            . '<diagonal/>'
+            . '</border>'
+            . '</borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="3">'
-            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-            . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
-            . '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+            . '<cellXfs count="10">'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+            . '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+            . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+            . '<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="3" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+            . '<xf numFmtId="3" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
             . '</cellXfs></styleSheet>');
 
-        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
-
-        foreach (array_values($rows) as $ri => $row) {
-            $r = $ri + 1;
-            $xml .= '<row r="' . $r . '">';
+        // Hitung lebar kolom otomatis dari seluruh isi baris
+        $colWidths = [];
+        foreach ($normalizedRows as $ri => $row) {
             foreach (array_values($row) as $ci => $val) {
-                $ref = self::col($ci) . $r;
                 if ($val === null || $val === '') {
                     continue;
                 }
+                if ($ri === 0 && $ci === 0) {
+                    continue;
+                }
+                $targetCol = ($hasLogo && $ri <= 2) ? $ci + 1 : $ci;
+                $len = mb_strlen((string) $val) + 6;
+                if (!isset($colWidths[$targetCol]) || $len > $colWidths[$targetCol]) {
+                    $colWidths[$targetCol] = min(38, max(14, $len));
+                }
+            }
+        }
+        if ($hasLogo) {
+            $colWidths[0] = max($colWidths[0] ?? 14, 15);
+        }
+
+        $colsXml = '';
+        if (!empty($colWidths)) {
+            ksort($colWidths);
+            $colsXml .= '<cols>';
+            foreach ($colWidths as $ci => $w) {
+                $colIdx = $ci + 1;
+                $colsXml .= '<col min="' . $colIdx . '" max="' . $colIdx . '" width="' . $w . '" customWidth="1"/>';
+            }
+            $colsXml .= '</cols>';
+        }
+
+        // 5. Bangun sheetData XML
+        $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            . '<sheetViews><sheetView workbookViewId="0" showGridLines="1"/></sheetViews>'
+            . $colsXml
+            . '<sheetData>';
+
+        foreach ($normalizedRows as $ri => $row) {
+            $r = $ri + 1;
+            $isBoldRow = in_array($ri, $boldRows, true);
+            $isSectionTitle = in_array($ri, $sectionTitleRows, true);
+            $isTableHeader = isset($tableHeaderSpan[$ri]);
+            $isSummaryVal = in_array($ri, $summaryValueRows, true);
+            $isZebra = in_array($ri, $zebraDataRows, true);
+            $nonEmptyCount = count(array_filter($row, fn ($v) => $v !== null && $v !== ''));
+
+            $ht = 22;
+            if ($ri === 0) {
+                $ht = 32;
+            } elseif ($isTableHeader) {
+                $ht = 26;
+            } elseif ($isSectionTitle) {
+                $ht = 25;
+            } elseif ($nonEmptyCount === 0) {
+                $ht = 14;
+            }
+
+            $xml .= '<row r="' . $r . '" ht="' . $ht . '" customHeight="1">';
+
+            // Jika baris adalah header tabel, isi seluruh rentang kolom header agar latar hijau utuh
+            if ($isTableHeader) {
+                $spanCols = $tableHeaderSpan[$ri];
+                for ($ci = 0; $ci < $spanCols; $ci++) {
+                    $ref = self::col($ci) . $r;
+                    $val = $row[$ci] ?? '';
+                    $isNumericCol = $ci > 0 && is_string($val) && preg_match('/(jumlah|omzet|transaksi|total|pembelian|barang|item|rp)/i', $val);
+                    $styleId = $isNumericCol ? 3 : 2;
+
+                    if ($val === null || $val === '') {
+                        $xml .= '<c r="' . $ref . '" s="' . $styleId . '"/>';
+                    } else {
+                        $xml .= '<c r="' . $ref . '" s="' . $styleId . '" t="inlineStr"><is><t xml:space="preserve">'
+                            . htmlspecialchars((string) $val, ENT_XML1 | ENT_SUBSTITUTE, 'UTF-8') . '</t></is></c>';
+                    }
+                }
+                $xml .= '</row>';
+                continue;
+            }
+
+            foreach (array_values($row) as $ci => $val) {
+                $targetCol = ($hasLogo && $ri <= 2) ? $ci + 1 : $ci;
+                $ref = self::col($targetCol) . $r;
+
+                if ($val === null || $val === '') {
+                    continue;
+                }
+
                 if (is_int($val) || is_float($val)) {
-                    $xml .= '<c r="' . $ref . '" s="2"><v>' . $val . '</v></c>';
+                    if ($isSummaryVal) {
+                        $numStyle = 6;
+                    } elseif ($isZebra) {
+                        $numStyle = 9;
+                    } else {
+                        $numStyle = 5;
+                    }
+                    $xml .= '<c r="' . $ref . '" s="' . $numStyle . '"><v>' . $val . '</v></c>';
                 } else {
-                    $style = in_array($ri, $boldRows, true) ? ' s="1"' : '';
-                    $xml .= '<c r="' . $ref . '"' . $style . ' t="inlineStr"><is><t xml:space="preserve">'
+                    if ($ri === 0) {
+                        $styleId = 1;
+                    } elseif ($ri === 1 || $ri === 2) {
+                        $styleId = 7;
+                    } elseif ($isSectionTitle) {
+                        $styleId = 4;
+                    } elseif ($isSummaryVal && $ci === 0) {
+                        $styleId = 7;
+                    } elseif ($isZebra) {
+                        $styleId = 8;
+                    } else {
+                        $styleId = 0;
+                    }
+
+                    $xml .= '<c r="' . $ref . '" s="' . $styleId . '" t="inlineStr"><is><t xml:space="preserve">'
                         . htmlspecialchars((string) $val, ENT_XML1 | ENT_SUBSTITUTE, 'UTF-8') . '</t></is></c>';
                 }
             }
             $xml .= '</row>';
         }
 
-        $xml .= '</sheetData></worksheet>';
+        $xml .= '</sheetData>';
+        if ($hasLogo) {
+            $xml .= '<drawing r:id="rId1"/>';
+        }
+        $xml .= '</worksheet>';
         $zip->addFromString('xl/worksheets/sheet1.xml', $xml);
-        $zip->close();
 
+        // 6. Embed Logo Singa di Kiri Atas (A1:A3)
+        if ($hasLogo) {
+            $zip->addFromString('xl/worksheets/_rels/sheet1.xml.rels',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>'
+                . '</Relationships>');
+
+            $zip->addFromString('xl/drawings/_rels/drawing1.xml.rels',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo.png"/>'
+                . '</Relationships>');
+
+            $zip->addFromString('xl/drawings/drawing1.xml',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                . '<xdr:oneCellAnchor>'
+                . '<xdr:from><xdr:col>0</xdr:col><xdr:colOff>180000</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>50000</xdr:rowOff></xdr:from>'
+                . '<xdr:ext cx="620000" cy="620000"/>'
+                . '<xdr:pic>'
+                . '<xdr:nvPicPr><xdr:cNvPr id="2" name="Logo GPN"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+                . '<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+                . '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="620000" cy="620000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+                . '</xdr:pic>'
+                . '<xdr:clientData/>'
+                . '</xdr:oneCellAnchor>'
+                . '</xdr:wsDr>');
+
+            $zip->addFile($logoPath, 'xl/media/logo.png');
+        }
+
+        $zip->close();
         return $path;
     }
 
