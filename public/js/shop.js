@@ -7,8 +7,34 @@
   const $ = id => document.getElementById(id);
   const drawer = () => $('cartDrawer'), overlay = () => $('cartOverlay');
 
-  function openCart() { drawer().classList.add('open'); overlay().classList.add('open'); document.body.style.overflow = 'hidden'; }
-  function closeCart() { drawer().classList.remove('open'); overlay().classList.remove('open'); document.body.style.overflow = ''; }
+  function isCartOpen() {
+    const d = drawer();
+    return Boolean(d && d.classList.contains('open'));
+  }
+
+  function openCart() {
+    const d = drawer(), o = overlay();
+    if (!d || !o) return;
+    d.classList.add('open');
+    o.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeCart() {
+    const d = drawer(), o = overlay();
+    if (!d || !o) return;
+    d.classList.remove('open');
+    o.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  function toggleCart() {
+    if (isCartOpen()) {
+      closeCart();
+    } else {
+      openCart();
+    }
+  }
 
   function setBadge(count) {
     document.querySelectorAll('.cart-count').forEach(b => {
@@ -31,7 +57,7 @@
         '<img src="' + esc(i.image) + '" alt="" class="w-20 h-20 rounded-xl object-cover bg-cream flex-shrink-0">' +
         '<div class="flex-1 min-w-0">' +
           '<div class="flex justify-between gap-2"><a href="' + URLS.product + '/' + esc(i.slug) + '" class="font-bold text-sm leading-snug line-clamp-2 hover:text-deep">' + esc(i.name) + '</a>' +
-          '<button data-remove="' + i.id + '" class="text-slate-400 hover:text-red-500 transition btn-press" aria-label="Hapus"><i class="fa-solid fa-trash-can text-sm"></i></button></div>' +
+          '<button type="button" data-remove="' + i.id + '" class="text-slate-400 hover:text-red-500 transition btn-press" aria-label="Hapus"><i class="fa-solid fa-trash-can text-sm"></i></button></div>' +
           '<p class="text-xs text-slate-500 font-num mt-0.5">' + rp(i.unit_price) + (i.unit_price < i.price ? ' <s class="text-slate-400">' + rp(i.price) + '</s>' : '') + ' / ' + esc(i.unit) + '</p>' +
           '<div class="flex items-center justify-between mt-2">' +
             '<div class="flex items-center bg-cream rounded-xl">' +
@@ -94,6 +120,22 @@
   }
 
   document.addEventListener('click', e => {
+    const openBtn = e.target.closest('[data-open-cart]');
+    if (openBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleCart();
+      return;
+    }
+
+    const closeBtn = e.target.closest('[data-close-cart]');
+    if (closeBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCart();
+      return;
+    }
+
     const add = e.target.closest('[data-add-to-cart]');
     if (add) {
       e.preventDefault();
@@ -106,8 +148,6 @@
         .finally(() => { add.disabled = false; });
       return;
     }
-    if (e.target.closest('[data-open-cart]')) { e.preventDefault(); openCart(); return; }
-    if (e.target.closest('[data-close-cart]')) { closeCart(); return; }
 
     const inc = e.target.closest('[data-inc]'), dec = e.target.closest('[data-dec]'), rem = e.target.closest('[data-remove]');
     if (inc || dec || rem) {
@@ -134,5 +174,5 @@
   });
 
   document.addEventListener('DOMContentLoaded', load);
-  window.HNCart = { open: openCart, close: closeCart, reload: load };
+  window.HNCart = { open: openCart, close: closeCart, toggle: toggleCart, reload: load };
 })();
