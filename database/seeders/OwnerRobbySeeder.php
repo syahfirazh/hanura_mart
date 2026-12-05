@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 
-class OwnerRobySeeder extends Seeder
+class OwnerRobbySeeder extends Seeder
 {
     public function run(): void
     {
@@ -21,21 +21,21 @@ class OwnerRobySeeder extends Seeder
         }
 
         if (!$ownerRoleId) {
-            $ownerRoleId = User::where('email', '!=', 'roby@geraipangannurani.id')
+            $ownerRoleId = User::where('email', '!=', 'robby@geraipangannurani.id')
                 ->whereNotNull('role_id')
                 ->orderBy('id')
                 ->value('role_id');
         }
 
         User::updateOrCreate(
-            ['email' => 'roby@geraipangannurani.id'],
+            ['email' => 'robby@geraipangannurani.id'],
             [
                 'role_id'   => $ownerRoleId,
-                'name'      => 'Roby',
-                'username'  => 'roby',
-                'email'     => 'roby@geraipangannurani.id',
-                'phone'     => '081200000002',
-                'password'  => Hash::make('RobyGPN2026!'),
+                'name'      => 'Robby',
+                'username'  => 'Robby',
+                'email'     => 'robby@geraipangannurani.id',
+                'phone'     => '087878973985',
+                'password'  => Hash::make('RobbyGPN2026!'),
                 'is_active' => 1,
             ]
         );
