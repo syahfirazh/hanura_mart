@@ -15,7 +15,7 @@
                 <ul class="space-y-2 text-sm">
                     <li><a class="hover:text-white" href="{{ route('shop.index') }}">Katalog</a></li>
                     <li><a class="hover:text-white" href="{{ route('shop.index', ['promo' => 1]) }}">Promo</a></li>
-                    <li><a class="hover:text-white" href="{{ route('bulk') }}">Pembelian Borongan (PAC)</a></li>
+                    <li><a class="hover:text-white" href="{{ route('bulk') }}">Pembelian Borongan</a></li>
                     <li><a class="hover:text-white" href="{{ route('history.form') }}">Riwayat Pembelian</a></li>
                     @foreach (($navCategories ?? collect())->take(4) as $c)<li><a class="hover:text-white" href="{{ route('shop.index', ['category' => $c->slug]) }}">{{ $c->name }}</a></li>@endforeach
                 </ul>

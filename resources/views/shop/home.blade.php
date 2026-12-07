@@ -15,10 +15,10 @@
 <h1 class="reveal text-5xl lg:text-7xl font-extrabold text-white leading-[1.05] tracking-tight" data-delay="1">
     Pangan <span class="text-transparent bg-clip-text bg-gradient-to-r from-gold to-lime italic">Hemat</span>,<br>Rakyat <span class="text-transparent bg-clip-text bg-gradient-to-r from-hred to-gold italic">Kuat</span>.</h1>
 <p class="reveal text-sage text-lg max-w-xl leading-relaxed" data-delay="2">
-    <b class="text-white">{{ config('hanura.name', 'Gerai Pangan Nurani') }}</b> menghadirkan beras, minyak, gula, telur, dan kebutuhan pokok pilihan dengan harga bersahabat — baik eceran maupun borongan PAC, dengan pembayaran QRIS yang cepat dan mudah.</p>
+    <b class="text-white">{{ config('hanura.name', 'Gerai Pangan Nurani') }}</b> menghadirkan beras, minyak, gula, telur, dan kebutuhan pokok pilihan dengan harga bersahabat baik eceran maupun borongan, dengan pembayaran QRIS yang cepat dan mudah.</p>
             <div class="reveal flex flex-wrap gap-4" data-delay="3">
                 <a href="{{ route('shop.index') }}" class="btn-press bg-gold text-forest px-8 py-4 rounded-2xl font-extrabold shadow-xl shadow-gold/20 hover:bg-lime">Belanja Sekarang <i class="fa-solid fa-arrow-right ml-2"></i></a>
-                <a href="{{ route('bulk') }}" class="btn-press border border-white/25 text-white px-8 py-4 rounded-2xl font-bold hover:bg-white/10"><i class="fa-solid fa-people-group mr-2"></i>Borongan PAC</a>
+                <a href="{{ route('bulk') }}" class="btn-press border border-white/25 text-white px-8 py-4 rounded-2xl font-bold hover:bg-white/10"><i class="fa-solid fa-people-group mr-2"></i>Borongan</a>
             </div>
             <div class="reveal grid grid-cols-3 gap-4 pt-6 border-t border-white/10 max-w-lg" data-delay="4">
                 <div><p class="font-num font-bold text-3xl text-white" data-count="{{ $stats['products'] }}">0</p><p class="text-xs text-sage font-semibold">Produk tersedia</p></div>
@@ -32,7 +32,7 @@
             <div class="absolute -left-2 md:-left-8 bottom-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-2s">
                 <img src="{{ asset('img/brand/gph.png') }}" class="w-12 h-12 rounded-full" alt="GPH"><span class="text-[11px] font-extrabold text-forest leading-tight">GPH<br><span class="text-slate-400 font-semibold">Gerai Pangan Hemat</span></span>
             </div>
-            <div class="absolute -right-4 md:-right-20 top-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-4s">
+            <div class="absolute -right-4 md:-right-20 top-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-4s; margin-right: 0.50cm;">
                 <img src="{{ asset('img/brand/gpn.png') }}" class="w-12 h-12 rounded-full" alt="GPN"><span class="text-[11px] font-extrabold text-forest leading-tight">GPN<br><span class="text-slate-400 font-semibold">Gerai Pangan Nurani</span></span>
             </div>
         </div>
@@ -101,16 +101,15 @@
     <div class="reveal relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-forest via-deep to-forest p-8 md:p-14 grid md:grid-cols-2 gap-8 items-center">
         <div class="absolute -right-16 -bottom-16 w-72 h-72 bg-gold/25 rounded-full blur-3xl"></div>
         <div class="relative">
-            <span class="text-[10px] font-extrabold uppercase tracking-widest bg-gold text-forest px-3 py-1 rounded-full">Khusus PAC</span>
+            <span class="text-[10px] font-extrabold uppercase tracking-widest bg-gold text-forest px-3 py-1 rounded-full">Layanan Borongan</span>
             <h2 class="text-3xl md:text-4xl font-extrabold text-white mt-4">Pembelian Borongan untuk Warga</h2>
-            <p class="text-sage mt-3 leading-relaxed">Koordinator PAC dapat membeli dalam jumlah besar, unggah daftar warga (Excel/Word), bayar QRIS, dan pesanan diantar stokis di wilayah Anda.</p>
+            <p class="text-sage mt-3 leading-relaxed">Koordinator dapat membeli dalam jumlah besar, unggah daftar warga (Excel/Word), bayar QRIS, dan pesanan diantar stokis di wilayah Anda.</p>
             <div class="flex flex-wrap gap-3 mt-7">
                 <a href="{{ route('bulk') }}" class="btn-press bg-gold text-forest px-7 py-3.5 rounded-2xl font-extrabold">Masuk / Menu Borongan</a>
-                <a href="{{ route('pac.register') }}" class="btn-press border border-white/30 text-white px-7 py-3.5 rounded-2xl font-bold">Daftar Akun PAC</a>
             </div>
         </div>
         <ol class="relative space-y-3 text-white text-sm">
-            @foreach (['Daftar & login akun PAC', 'Pilih produk & checkout', 'Unggah dokumen daftar warga, periksa hasil baca', 'Bayar QRIS — invoice otomatis', 'Admin meneruskan ke stokis, barang dikirim + foto bukti'] as $n => $t)
+            @foreach (['Daftar & login akun borongan', 'Pilih produk & checkout', 'Unggah dokumen daftar warga, periksa hasil baca', 'Bayar QRIS — invoice otomatis', 'Admin meneruskan ke stokis, barang dikirim + foto bukti'] as $n => $t)
                 <li class="flex gap-3 items-start bg-white/10 rounded-2xl px-4 py-3"><span class="w-7 h-7 rounded-lg bg-gold text-forest font-extrabold flex items-center justify-center flex-shrink-0">{{ $n + 1 }}</span>{{ $t }}</li>
             @endforeach
         </ol>
@@ -145,7 +144,7 @@
     <div class="reveal rounded-[2.5rem] bg-gold p-8 md:p-12 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
         <img src="{{ asset('img/brand/hanura.png') }}" alt="" class="absolute -right-6 -bottom-8 h-56 opacity-20 rotate-6">
         <div class="relative"><h2 class="text-3xl font-extrabold text-forest">Ada pertanyaan? Hubungi kami.</h2>
-            <p class="text-forest/80 mt-2 font-medium">{{ config('hanura.address') }} · {{ config('hanura.phone') }}</p></div>
+            <p class="text-forest/80 mt-2 font-medium">{{ config('hanura.address') ?: 'Sukabumi, Jawa Barat' }} · {{ config('hanura.phone') }}</p></div>
         <a href="https://wa.me/{{ config('hanura.whatsapp') }}?text={{ rawurlencode('Halo Admin ' . config('hanura.name', 'Gerai Pangan Nurani') . ', permisi. Saya ingin bertanya mengenai informasi produk, harga, maupun layanan pemesanan di Gerai Pangan Nurani. Mohon bantuannya ya, terima kasih.') }}" target="_blank" rel="noopener" class="relative btn-press bg-forest text-white px-8 py-4 rounded-2xl font-extrabold"><i class="fa-brands fa-whatsapp mr-2"></i>Chat WhatsApp</a>
     </div>
 </section>
