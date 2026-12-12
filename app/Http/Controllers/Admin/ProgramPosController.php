@@ -7,15 +7,13 @@ use App\Models\Order;
 use App\Models\PaymentMethod;
 use App\Models\Program;
 use App\Services\OrderService;
-use App\Services\PaymentGateway;
 use App\Support\Audit;
 use App\Support\Fmt;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 
 class ProgramPosController extends Controller
 {
-    public function __construct(protected OrderService $orders, protected PaymentGateway $gateway)
+    public function __construct(protected OrderService $orders)
     {
     }
 
@@ -40,12 +38,12 @@ class ProgramPosController extends Controller
         $products = app(\App\Services\ProgramCatalogService::class)->products($program);
 
         return view('admin.programs.pos', [
-            'program'      => $program,
-            'promos'       => app(\App\Services\ProgramCatalogService::class)->promos($program),
-            'products'     => $products,
-            'categories'   => [],
-            'items'        => app(\App\Services\ProgramCatalogService::class)->items($program),
-            'isSimulation' => $this->gateway->isSimulation() && app()->environment(['local', 'testing']),
+            'program'    => $program,
+            'promos'     => app(\App\Services\ProgramCatalogService::class)->promos($program),
+            'products'   => $products,
+            'categories' => [],
+            'items'      => app(\App\Services\ProgramCatalogService::class)->items($program),
+            'qrisImage'  => asset('img/qris.JPEG'),
         ]);
     }
 
@@ -55,13 +53,13 @@ class ProgramPosController extends Controller
             return response()->json(['message' => 'Program tidak aktif. Kasir ditutup.'], 422);
         }
         $data = $request->validate([
-            'items'             => ['required', 'array', 'min:1', 'max:100'],
-            'items.*.id'        => ['required', 'integer'],
-            'items.*.qty'       => ['required', 'integer', 'min:1', 'max:10000'],
-            'method'            => ['required', 'in:cash,qris'],
-            'cash_received'     => ['nullable', 'integer', 'min:0'],
-            'customer_name'     => ['nullable', 'string', 'max:120'],
-            'customer_phone'    => ['nullable', 'string', 'max:20'],
+            'items'          => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.id'     => ['required', 'integer'],
+            'items.*.qty'    => ['required', 'integer', 'min:1', 'max:10000'],
+            'method'         => ['required', 'in:cash,qris'],
+            'cash_received'  => ['nullable', 'integer', 'min:0'],
+            'customer_name'  => ['nullable', 'string', 'max:120'],
+            'customer_phone' => ['nullable', 'string', 'max:20'],
         ]);
 
         $qtyMap = [];
@@ -95,26 +93,15 @@ class ProgramPosController extends Controller
         ], 'PRG');
 
         if ($method === 'qris') {
-            try {
-                $payment = $this->gateway->createQris($order);
-            } catch (\Throwable $e) {
-                Log::error('POS QRIS gagal: ' . $e->getMessage());
-                $this->orders->markFailed($order, 'failed');
-
-                return response()->json(['message' => 'QRIS gagal dibuat: ' . $e->getMessage()], 422);
-            }
-
             return response()->json([
                 'status'       => 'pending',
                 'order_id'     => $order->id,
                 'order_number' => $order->order_number,
                 'total'        => $total,
-                'qr_string'    => $payment->qr_string,
-                'qr_url'       => $payment->qr_url,
+                'qris_image'   => asset('img/qris.JPEG'),
                 'expires_at'   => $order->expires_at?->toIso8601String(),
-                'status_url'   => route('admin.programs.pos.status', [$program, $order]),
+                'verify_url'   => route('admin.programs.pos.verify', [$program, $order]),
                 'cancel_url'   => route('admin.programs.pos.cancel', [$program, $order]),
-                'simulate_url' => $this->gateway->isSimulation() && app()->environment(['local', 'testing']) ? route('admin.programs.pos.simulate', [$program, $order]) : null,
             ]);
         }
 
@@ -128,17 +115,23 @@ class ProgramPosController extends Controller
         return response()->json($this->paidPayload($paid, $program));
     }
 
-    public function status(Program $program, Order $order)
+    /** Admin menekan "Dana Masuk / Verifikasi" setelah cek mutasi/dana masuk secara manual. */
+    public function verify(Program $program, Order $order)
     {
         $this->ownOrder($program, $order);
-        $order = $this->gateway->refresh($order);
 
-        $body = ['status' => $order->payment_status, 'label' => $order->payment_label];
         if ($order->isPaid()) {
-            $body += $this->paidPayload($order, $program);
+            return response()->json($this->paidPayload($order, $program));
         }
 
-        return response()->json($body);
+        $paid = $this->orders->markPaid($order, 'qris', null, [], [
+            'verified_by' => auth()->id(),
+            'verified_at' => now()->toIso8601String(),
+        ]);
+
+        Audit::record('PROGRAM_SALE', "Verifikasi QRIS manual program \"{$program->name}\" {$paid->order_number} " . Fmt::rp($paid->grand_total), 'order', $paid->id);
+
+        return response()->json($this->paidPayload($paid, $program));
     }
 
     public function cancel(Program $program, Order $order)
@@ -147,16 +140,6 @@ class ProgramPosController extends Controller
         $this->orders->markFailed($order, 'failed');
 
         return response()->json(['status' => $order->fresh()->payment_status]);
-    }
-
-    public function simulate(Program $program, Order $order)
-    {
-        $this->ownOrder($program, $order);
-        abort_unless($this->gateway->isSimulation() && app()->environment(['local', 'testing']), 403);
-
-        $paid = $this->gateway->simulatePay($order);
-
-        return response()->json($this->paidPayload($paid, $program));
     }
 
     public function receipt(Program $program, Order $order)

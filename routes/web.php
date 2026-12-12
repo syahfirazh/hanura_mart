@@ -187,6 +187,7 @@ Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function
     Route::delete('/program/{program}', [Admin\ProgramController::class, 'destroy'])->name('programs.destroy');
     Route::get('/program/{program}/kasir', [Admin\ProgramPosController::class, 'index'])->name('programs.pos');
     Route::post('/program/{program}/kasir/checkout', [Admin\ProgramPosController::class, 'checkout'])->name('programs.pos.checkout');
+    Route::post('/program/{program}/kasir/orders/{order}/verify', [Admin\ProgramPosController::class, 'verify'])->name('programs.pos.verify');
     Route::get('/program/{program}/kasir/orders/{order}/status', [Admin\ProgramPosController::class, 'status'])->name('programs.pos.status');
     Route::post('/program/{program}/kasir/orders/{order}/cancel', [Admin\ProgramPosController::class, 'cancel'])->name('programs.pos.cancel');
     Route::post('/program/{program}/kasir/orders/{order}/simulate', [Admin\ProgramPosController::class, 'simulate'])->name('programs.pos.simulate');

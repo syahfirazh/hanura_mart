@@ -56,7 +56,7 @@
 
 {{-- ============ MODAL PEMBAYARAN ============ --}}
 <div id="payModal" class="hidden fixed inset-0 z-[200] bg-forest/70 backdrop-blur-sm modal-bg p-3 overflow-y-auto">
-    <div class="modal-card bg-white rounded-[2rem] w-full max-w-lg mx-auto my-6 shadow-2xl overflow-hidden">
+    <div class="modal-card bg-white rounded-[2rem] w-full max-w-xl mx-auto my-6 shadow-2xl overflow-hidden">
         <div class="bg-forest text-white p-6 flex justify-between items-start">
             <div><p class="text-xs font-bold uppercase tracking-widest text-sage">Total Pembayaran</p><p id="mdTotal" class="font-display font-extrabold text-3xl font-num">Rp 0</p></div>
             <button id="mdClose" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20" aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>
@@ -77,22 +77,30 @@
                 <div id="quickCash" class="flex flex-wrap gap-2"></div>
                 <div class="flex justify-between items-center bg-cream rounded-2xl p-4"><span class="font-bold text-sm">Kembalian</span><span id="changeOut" class="font-display font-extrabold text-2xl font-num text-deep">Rp 0</span></div>
             </div>
-            <div id="paneQris" class="hidden"><div class="bg-lime/30 rounded-2xl p-4 text-sm font-medium"><i class="fa-solid fa-circle-info text-deep mr-1"></i>QRIS dibuat sesuai nominal. Pembayaran baru dianggap berhasil setelah <b>terverifikasi oleh payment gateway</b>.</div></div>
+            <div id="paneQris" class="hidden space-y-3">
+                <div class="bg-lime/30 rounded-2xl p-4 text-sm font-medium"><i class="fa-solid fa-circle-info text-deep mr-1"></i>Tampilkan QRIS ke pengguna. Setelah pengguna transfer dan admin mengecek dana masuk secara manual, tekan <b>Dana Masuk / Verifikasi</b>.</div>
+                <div class="flex justify-center p-4 rounded-2xl border border-forest/10 bg-cream/40">
+                    <img src="{{ $qrisImage }}" alt="QRIS Pembayaran" class="w-64 h-64 sm:w-72 sm:h-72 object-contain rounded-xl bg-white p-2">
+                </div>
+            </div>
 
             <p id="mdError" class="hidden bg-red-50 text-red-600 text-sm font-semibold rounded-2xl p-3"></p>
             <button id="mdConfirm" class="btn-press w-full bg-forest text-white py-4 rounded-2xl font-extrabold hover:bg-deep disabled:opacity-40">Selesaikan Transaksi</button>
         </div>
 
-        {{-- Langkah 2: QRIS menunggu --}}
+        {{-- Langkah 2: Tampilkan QRIS ke pengguna & verifikasi manual admin --}}
         <div id="stepQris" class="hidden p-6 text-center">
-            <span class="inline-flex items-center gap-2 bg-amber-100 text-amber-700 px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider"><span class="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span><span id="qStatus">Menunggu Pembayaran</span></span>
-            <div class="inline-block p-4 rounded-3xl border-2 border-lime mt-4"><div id="qrBox" class="w-[220px] h-[220px] flex items-center justify-center"></div></div>
-            <p class="text-sm text-slate-500 mt-3">No. <b id="qOrder" class="font-num text-forest"></b> · berlaku <b id="qCount" class="font-num text-forest">--:--</b></p>
+            <span class="inline-flex items-center gap-2 bg-amber-100 text-amber-700 px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider"><span class="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span><span id="qStatus">Menunggu Transfer & Verifikasi Admin</span></span>
+            <p class="font-display font-extrabold text-2xl font-num text-forest mt-3" id="qNominal">Rp 0</p>
+            <div class="mt-4 mx-auto w-full max-w-[400px] p-4 rounded-3xl border-2 border-lime bg-white">
+                <img id="qrImg" src="{{ $qrisImage }}" alt="QRIS Pembayaran" class="w-full max-h-[440px] object-contain mx-auto rounded-xl">
+            </div>
+            <p class="text-xs text-slate-600 mt-3 max-w-md mx-auto">Perlihatkan QRIS ini ke pengguna untuk transfer. Setelah dana dicek masuk oleh admin, klik <b>Dana Masuk / Verifikasi</b>.</p>
+            <p class="text-sm text-slate-500 mt-2">No. <b id="qOrder" class="font-num text-forest"></b> · batas waktu <b id="qCount" class="font-num text-forest">--:--</b></p>
             <div class="flex flex-wrap gap-2 justify-center mt-5">
-                <button id="qCheck" class="btn-press bg-forest text-white px-5 py-3 rounded-2xl text-sm font-bold"><i class="fa-solid fa-rotate mr-1"></i>Periksa Status</button>
+                <button id="qVerify" class="btn-press bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-2xl text-sm font-extrabold"><i class="fa-solid fa-circle-check mr-1"></i>Dana Masuk / Verifikasi</button>
                 <button id="qCancel" class="btn-press bg-red-50 text-red-600 px-5 py-3 rounded-2xl text-sm font-bold">Batalkan</button>
             </div>
-            @if ($isSimulation)<button id="qSim" class="mt-4 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2"><i class="fa-solid fa-flask mr-1"></i>Simulasi: tandai sudah dibayar (lokal)</button>@endif
         </div>
 
         {{-- Langkah 3: sukses --}}
@@ -153,6 +161,7 @@
 (function () {
   const { rp, esc, api, toast } = HN;
   const URL_CHECKOUT = @json(route('admin.programs.pos.checkout', $program));
+  const DEFAULT_QRIS = @json($qrisImage);
   let products = @json($products);
   const categories = @json($categories);
   const byId = id => products.find(p => p.id === id);
@@ -222,7 +231,6 @@
     else if (c) { activeCat = +c.dataset.cat; renderCats(); renderGrid(); }
   });
   $('posSearch').addEventListener('input', renderGrid);
-  // Scan barcode / SKU: scanner mengetik kode lalu Enter -> produk otomatis masuk keranjang
   $('posSearch').addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
     const v = e.target.value.trim().toLowerCase(); if (!v) return;
@@ -286,7 +294,6 @@
     ).join('') : '<tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada promo program.</td></tr>';
   }
   function applyPromoResponse(d) { promos = d.promos; products = d.products; if (d.items) { items = d.items; renderItems(); } renderPromos(); pruneCart(); renderCart(); renderGrid(); if (d.message) toast(d.message); }
-  // buang dari keranjang barang yang sudah dihapus / nonaktif / stok berkurang
   function pruneCart() { Object.keys(cart).forEach(id => { const p = byId(+id); if (!p) { delete cart[id]; return; } if (cart[id] > p.stock) cart[id] = p.stock; if (cart[id] < 1) delete cart[id]; }); }
   function resetPromoForm() { $('pfId').value = ''; $('pfProduct').disabled = false; $('pfValue').value = ''; $('pfNote').value = ''; $('pfSubmit').textContent = 'Tambah'; $('pfEditing').classList.add('hidden'); }
   $('promoBtn').addEventListener('click', () => { renderPromos(); $('promoModal').classList.remove('hidden'); });
@@ -322,7 +329,7 @@
     method = m;
     document.querySelectorAll('.method-tab').forEach(b => { const on = b.dataset.method === m; b.classList.toggle('border-deep', on); b.classList.toggle('bg-lime/40', on); b.classList.toggle('border-forest/10', !on); });
     $('paneCash').classList.toggle('hidden', m !== 'cash'); $('paneQris').classList.toggle('hidden', m !== 'qris');
-    $('mdConfirm').textContent = m === 'qris' ? 'Buat QRIS' : 'Selesaikan Transaksi';
+    $('mdConfirm').textContent = m === 'qris' ? 'Tampilkan QRIS' : 'Selesaikan Transaksi';
     $('mdError').classList.add('hidden');
   }
   const cashVal = () => parseInt(($('cashIn').value || '').replace(/\D/g, ''), 10) || 0;
@@ -344,7 +351,7 @@
   $('quickCash').addEventListener('click', e => { const b = e.target.closest('[data-quick]'); if (b) { $('cashIn').value = (+b.dataset.quick).toLocaleString('id-ID'); updateChange(); } });
   function closeModal() { timers.forEach(clearInterval); timers = []; modal.classList.add('hidden'); }
   $('mdClose').addEventListener('click', () => {
-    if (pending && !steps.qris.classList.contains('hidden')) { return toast('Batalkan QRIS terlebih dahulu atau tunggu pembayaran.', 'info'); }
+    if (pending && !steps.qris.classList.contains('hidden')) { return toast('Batalkan QRIS terlebih dahulu atau verifikasi dana masuk.', 'info'); }
     closeModal();
   });
 
@@ -352,7 +359,6 @@
 
   function done(d) {
     timers.forEach(clearInterval); timers = []; pending = null;
-    // sinkronkan stok lokal dengan yang baru terjual
     Object.entries(cart).forEach(([id, q]) => { const p = byId(+id); if (p) { p.stock = Math.max(0, p.stock - q); p.low = p.stock > 0 && p.low; } });
     $('dOrder').textContent = d.order_number;
     $('dChangeBox').classList.toggle('hidden', !(method === 'cash' && d.change >= 0));
@@ -377,39 +383,47 @@
     busy = false; $('mdConfirm').disabled = false;
   });
 
-  // ---------- QRIS ----------
-  function loadQr(cb) {
-    if (window.QRCode) return cb();
-    const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = cb; s.onerror = cb; document.head.appendChild(s);
-  }
+  // ---------- QRIS Manual + Verifikasi Dana Masuk ----------
   function startQris(d) {
-    pending = d; show('qris'); $('qOrder').textContent = d.order_number; $('qStatus').textContent = 'Menunggu Pembayaran';
-    const box = $('qrBox'); box.innerHTML = '';
-    loadQr(() => {
-      if (d.qr_string && window.QRCode) new QRCode(box, { text: d.qr_string, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
-      else if (d.qr_url) box.innerHTML = '<img src="' + esc(d.qr_url) + '" class="w-full h-full" alt="QRIS">';
-    });
-    const end = new Date(d.expires_at).getTime();
-    timers.push(setInterval(() => { const s = Math.max(0, Math.floor((end - Date.now()) / 1000)); $('qCount').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 1000));
-    timers.push(setInterval(() => poll(false), 4000));
+    pending = d;
+    show('qris');
+    $('qOrder').textContent = d.order_number;
+    $('qNominal').textContent = rp(d.total || totals().total);
+    $('qStatus').textContent = 'Menunggu Transfer & Verifikasi Admin';
+    $('qrImg').src = d.qris_image || DEFAULT_QRIS;
+
+    if (d.expires_at) {
+      const end = new Date(d.expires_at).getTime();
+      const tick = () => {
+        const s = Math.max(0, Math.floor((end - Date.now()) / 1000));
+        $('qCount').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      };
+      tick();
+      timers.push(setInterval(tick, 1000));
+    } else {
+      $('qCount').textContent = '--:--';
+    }
   }
-  async function poll(manual) {
-    if (!pending) return;
+
+  $('qVerify').addEventListener('click', async () => {
+    if (!pending || !pending.verify_url || busy) return;
+    busy = true;
+    $('qVerify').disabled = true;
     try {
-      const s = await api(pending.status_url);
-      if (s.status === 'paid') return done(s);
-      if (s.status === 'failed' || s.status === 'expired') { toast('QRIS ' + s.label.toLowerCase() + '.', 'error'); timers.forEach(clearInterval); pending = null; show('pay'); return; }
-      if (manual) toast('Belum ada pembayaran masuk.', 'info');
-    } catch (e) { if (manual) toast(e.message, 'error'); }
-  }
-  $('qCheck').addEventListener('click', () => poll(true));
+      const res = await api(pending.verify_url, 'POST');
+      done(res);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+    busy = false;
+    $('qVerify').disabled = false;
+  });
+
   $('qCancel').addEventListener('click', async () => {
     if (!pending) return;
     try { await api(pending.cancel_url, 'POST'); } catch (e) { /* abaikan */ }
     timers.forEach(clearInterval); pending = null; show('pay'); toast('QRIS dibatalkan.', 'info');
   });
-  const sim = $('qSim');
-  if (sim) sim.addEventListener('click', async () => { if (!pending || !pending.simulate_url) return; try { done(await api(pending.simulate_url, 'POST')); } catch (e) { toast(e.message, 'error'); } });
 
   renderCats(); renderGrid(); renderCart();
 })();
