@@ -63,11 +63,11 @@ class SimpleXlsx
             . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
             . '</Relationships>');
 
-        // Identifikasi indeks baris untuk pemetaan style yang konsisten
         $normalizedRows = array_values($rows);
         $sectionTitleRows = [];
-        $tableHeaderSpan = []; // ri => jumlah kolom header blok tersebut
+        $tableHeaderSpan = [];
         $summaryValueRows = [];
+        $exampleRows = [];
         $zebraDataRows = [];
 
         $inSummary = false;
@@ -78,7 +78,7 @@ class SimpleXlsx
             $nonEmpty = array_filter($row, fn ($v) => $v !== null && $v !== '');
             $countNonEmpty = count($nonEmpty);
 
-            if ($ri >= 3 && $countNonEmpty === 1 && isset($row[0]) && strtoupper(trim((string) $row[0])) === 'RINGKASAN') {
+            if ($ri >= 2 && $countNonEmpty === 1 && isset($row[0]) && strtoupper(trim((string) $row[0])) === 'RINGKASAN') {
                 $sectionTitleRows[] = $ri;
                 $inSummary = true;
                 continue;
@@ -90,13 +90,12 @@ class SimpleXlsx
                 continue;
             }
 
-            if ($inSummary && !$isBold && $ri > 3) {
+            if ($inSummary && !$isBold && $ri > 2) {
                 $summaryValueRows[] = $ri;
                 continue;
             }
 
-            if ($isBold && $ri >= 3) {
-                // Header tabel multi-kolom (mis. PRODUK TERLARIS | Jumlah | Omzet)
+            if ($isBold && $ri >= 2) {
                 $lastNonEmptyIdx = 0;
                 foreach ($row as $ci => $val) {
                     if ($val !== null && $val !== '') {
@@ -112,8 +111,11 @@ class SimpleXlsx
                 continue;
             }
 
-            if (!$isBold && $ri >= 3) {
-                if ($dataCounter % 2 === 1) {
+            if (!$isBold && $ri >= 2) {
+                $joined = strtolower(implode(' ', array_map('strval', $row)));
+                if (str_contains($joined, 'contoh:')) {
+                    $exampleRows[] = $ri;
+                } elseif ($dataCounter % 2 === 1) {
                     $zebraDataRows[] = $ri;
                 }
                 $dataCounter++;
@@ -124,39 +126,45 @@ class SimpleXlsx
         // Fonts:
         //   0 = Calibri 11 normal (#1E293B)
         //   1 = Calibri 11 bold (#0F172A)
-        //   2 = Calibri 16 bold (#14532D) -> Judul Laporan
-        //   3 = Calibri 11.5 bold putih (#FFFFFF) -> Header Tabel
-        //   4 = Calibri 11.5 bold (#14532D) -> Judul Bagian (RINGKASAN)
+        //   2 = Calibri 15 bold (#14532D) -> Judul
+        //   3 = Calibri 11 bold putih (#FFFFFF) -> Header Tabel
+        //   4 = Calibri 11 bold (#14532D) -> Subjudul
+        //   5 = Calibri 10.5 italic (#374151) -> Baris Contoh
         // Fills:
         //   0 = none
-        //   1 = gray125 (wajib ada di OpenXML)
+        //   1 = gray125
         //   2 = hijau tua (#14532D) -> Header Tabel
-        //   3 = hijau lembut (#ECFDF5) -> Judul Bagian / Highlight
-        //   4 = zebra sangat lembut (#F8FAFC) -> Baris genap tabel data
+        //   3 = hijau lembut (#ECFDF5) -> Baris Contoh / Subjudul
+        //   4 = zebra sangat lembut (#F8FAFC)
         // Borders:
         //   0 = none
-        //   1 = thin #CBD5E1 (all sides)
-        //   2 = bottom medium #14532D (header tabel)
+        //   1 = thin #CBD5E1
+        //   2 = header border #14532D
         // CellXfs:
-        //   0 = Teks biasa rata kiri (indent 1, border tipis)
-        //   1 = Judul utama 16pt bold
-        //   2 = Header tabel teks rata kiri (hijau tua, font putih bold, border bawah tegas)
-        //   3 = Header tabel angka rata kanan (hijau tua, font putih bold, border bawah tegas)
-        //   4 = Subjudul bagian (hijau lembut, bold, border tipis)
-        //   5 = Angka normal #,##0 rata kanan (border tipis)
-        //   6 = Angka bold #,##0 rata kanan (border tipis)
-        //   7 = Label/meta bold rata kiri (tanpa border untuk baris 1-2, border tipis untuk ringkasan)
-        //   8 = Teks biasa rata kiri zebra (#F8FAFC, indent 1, border tipis)
-        //   9 = Angka normal #,##0 rata kanan zebra (#F8FAFC, border tipis)
+        //   0  = Teks biasa rata kiri (border tipis)
+        //   1  = Judul utama 15pt bold
+        //   2  = Header tabel rata kiri (hijau tua, putih bold)
+        //   3  = Header tabel rata tengah/kanan (hijau tua, putih bold)
+        //   4  = Subjudul bagian (hijau lembut, bold)
+        //   5  = Angka rata tengah (border tipis)
+        //   6  = Angka bold rata tengah (border tipis)
+        //   7  = Label/catatan rata kiri (tanpa border atas/2 baris awal)
+        //   8  = Teks biasa rata kiri zebra (#F8FAFC)
+        //   9  = Angka rata tengah zebra (#F8FAFC)
+        //   10 = Contoh teks rata kiri (#ECFDF5, italic)
+        //   11 = Contoh rata tengah (#ECFDF5, italic)
+        //   12 = Teks rata tengah biasa (border tipis)
+        //   13 = Teks rata tengah zebra (#F8FAFC, border tipis)
         $zip->addFromString('xl/styles.xml',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="5">'
+            . '<fonts count="6">'
             . '<font><sz val="11"/><name val="Calibri"/><color rgb="FF1E293B"/></font>'
             . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF0F172A"/></font>'
-            . '<font><b/><sz val="16"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
-            . '<font><b/><sz val="11.5"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>'
-            . '<font><b/><sz val="11.5"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
+            . '<font><b/><sz val="15"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
+            . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>'
+            . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
+            . '<font><i/><sz val="10.5"/><name val="Calibri"/><color rgb="FF374151"/></font>'
             . '</fonts>'
             . '<fills count="5">'
             . '<fill><patternFill patternType="none"/></fill>'
@@ -183,35 +191,41 @@ class SimpleXlsx
             . '</border>'
             . '</borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="10">'
+            . '<cellXfs count="14">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
             . '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
-            . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
-            . '<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
-            . '<xf numFmtId="3" fontId="1" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
-            . '<xf numFmtId="3" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+            . '<xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '</cellXfs></styleSheet>');
 
-        // Hitung lebar kolom otomatis dari seluruh isi baris
         $colWidths = [];
         foreach ($normalizedRows as $ri => $row) {
             foreach (array_values($row) as $ci => $val) {
                 if ($val === null || $val === '') {
                     continue;
                 }
-                if ($ri === 0 && $ci === 0) {
+                if ($ri <= 1 && $ci === 0) {
                     continue;
                 }
                 $targetCol = ($hasLogo && $ri <= 2) ? $ci + 1 : $ci;
-                $len = mb_strlen((string) $val) + 6;
+                $len = mb_strlen((string) $val) + 8;
                 if (!isset($colWidths[$targetCol]) || $len > $colWidths[$targetCol]) {
-                    $colWidths[$targetCol] = min(38, max(14, $len));
+                    $colWidths[$targetCol] = min(42, max(12, $len));
                 }
             }
+        }
+        if (isset($colWidths[0])) {
+            $colWidths[0] = max($colWidths[0], 9);
         }
         if ($hasLogo) {
             $colWidths[0] = max($colWidths[0] ?? 14, 15);
@@ -241,30 +255,30 @@ class SimpleXlsx
             $isSectionTitle = in_array($ri, $sectionTitleRows, true);
             $isTableHeader = isset($tableHeaderSpan[$ri]);
             $isSummaryVal = in_array($ri, $summaryValueRows, true);
+            $isExample = in_array($ri, $exampleRows, true);
             $isZebra = in_array($ri, $zebraDataRows, true);
             $nonEmptyCount = count(array_filter($row, fn ($v) => $v !== null && $v !== ''));
 
             $ht = 22;
             if ($ri === 0) {
-                $ht = 32;
+                $ht = 30;
             } elseif ($isTableHeader) {
                 $ht = 26;
             } elseif ($isSectionTitle) {
                 $ht = 25;
             } elseif ($nonEmptyCount === 0) {
-                $ht = 14;
+                $ht = 12;
             }
 
             $xml .= '<row r="' . $r . '" ht="' . $ht . '" customHeight="1">';
 
-            // Jika baris adalah header tabel, isi seluruh rentang kolom header agar latar hijau utuh
             if ($isTableHeader) {
                 $spanCols = $tableHeaderSpan[$ri];
                 for ($ci = 0; $ci < $spanCols; $ci++) {
                     $ref = self::col($ci) . $r;
                     $val = $row[$ci] ?? '';
-                    $isNumericCol = $ci > 0 && is_string($val) && preg_match('/(jumlah|omzet|transaksi|total|pembelian|barang|item|rp)/i', $val);
-                    $styleId = $isNumericCol ? 3 : 2;
+                    $isCenterCol = in_array($ci, [0, 2, 3], true);
+                    $styleId = $isCenterCol ? 3 : 2;
 
                     if ($val === null || $val === '') {
                         $xml .= '<c r="' . $ref . '" s="' . $styleId . '"/>';
@@ -280,13 +294,22 @@ class SimpleXlsx
             foreach (array_values($row) as $ci => $val) {
                 $targetCol = ($hasLogo && $ri <= 2) ? $ci + 1 : $ci;
                 $ref = self::col($targetCol) . $r;
+                $isCenterCol = in_array($targetCol, [0, 2, 3], true);
 
                 if ($val === null || $val === '') {
+                    if ($ri >= 3 && $nonEmptyCount > 0) {
+                        $emptyStyle = $isExample
+                            ? ($isCenterCol ? 11 : 10)
+                            : ($isZebra ? ($isCenterCol ? 13 : 8) : ($isCenterCol ? 12 : 0));
+                        $xml .= '<c r="' . $ref . '" s="' . $emptyStyle . '"/>';
+                    }
                     continue;
                 }
 
                 if (is_int($val) || is_float($val)) {
-                    if ($isSummaryVal) {
+                    if ($isExample) {
+                        $numStyle = 11;
+                    } elseif ($isSummaryVal) {
                         $numStyle = 6;
                     } elseif ($isZebra) {
                         $numStyle = 9;
@@ -303,10 +326,12 @@ class SimpleXlsx
                         $styleId = 4;
                     } elseif ($isSummaryVal && $ci === 0) {
                         $styleId = 7;
+                    } elseif ($isExample) {
+                        $styleId = $isCenterCol ? 11 : 10;
                     } elseif ($isZebra) {
-                        $styleId = 8;
+                        $styleId = $isCenterCol ? 13 : 8;
                     } else {
-                        $styleId = 0;
+                        $styleId = $isCenterCol ? 12 : 0;
                     }
 
                     $xml .= '<c r="' . $ref . '" s="' . $styleId . '" t="inlineStr"><is><t xml:space="preserve">'
@@ -323,7 +348,7 @@ class SimpleXlsx
         $xml .= '</worksheet>';
         $zip->addFromString('xl/worksheets/sheet1.xml', $xml);
 
-        // 6. Embed Logo Singa di Kiri Atas (A1:A3)
+        // 6. Embed Logo di Kiri Atas (A1:A3)
         if ($hasLogo) {
             $zip->addFromString('xl/worksheets/_rels/sheet1.xml.rels',
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'

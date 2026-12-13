@@ -13,10 +13,11 @@ use App\Support\SimpleXlsx;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Unggah daftar warga (Excel / Word / CSV): baca -> deteksi kolom -> validasi ->
- * preview & koreksi oleh PAC -> konfirmasi -> simpan ke database warga.
+ * lengkapi & koreksi foto KTP per baris oleh PAC -> konfirmasi -> simpan ke database warga.
  */
 class WargaImportService
 {
@@ -68,6 +69,22 @@ class WargaImportService
                 $name  = trim((string) ($r[$map['name']] ?? ''));
                 $nik   = preg_replace('/\D+/', '', (string) ($r[$map['nik']] ?? ''));
                 $phone = $map['phone'] !== null ? trim((string) ($r[$map['phone']] ?? '')) : '';
+
+                // Lewati baris kosong atau baris catatan/petunjuk di template
+                $lowerName = strtolower($name);
+                if (
+                    $name === '' && $nik === '' && $phone === ''
+                ) {
+                    continue;
+                }
+                if (
+                    str_starts_with($lowerName, 'template import') ||
+                    str_starts_with($lowerName, 'isi mulai baris') ||
+                    str_starts_with($lowerName, 'catatan:')
+                ) {
+                    continue;
+                }
+
                 $import->rows()->create([
                     'row_no'    => $n,
                     'name'      => $name,
@@ -75,7 +92,8 @@ class WargaImportService
                     'nik_hash'  => $nik !== '' ? Customer::hashNik($nik) : null,
                     'nik_last4' => $nik !== '' ? substr($nik, -4) : null,
                     'phone'     => $phone,
-                    'status'    => 'valid',
+                    'status'    => 'invalid',
+                    'error'     => 'Foto KTP wajib diunggah.',
                 ]);
             }
             $this->revalidate($import);
@@ -87,7 +105,7 @@ class WargaImportService
     {
         $map = ['name' => null, 'nik' => null, 'phone' => null];
         $headerAt = null;
-        foreach (array_slice($rows, 0, 6, true) as $ri => $row) {
+        foreach (array_slice($rows, 0, 8, true) as $ri => $row) {
             $found = ['name' => null, 'nik' => null, 'phone' => null];
             foreach ($row as $ci => $cell) {
                 $c = strtolower(trim((string) $cell));
@@ -135,12 +153,68 @@ class WargaImportService
         return [$map, 0];
     }
 
-    /**
-     * Validasi ulang seluruh baris:
-     * - Format nama, NIK (16 digit), nomor telepon
-     * - Duplikat di dalam file yang sama tetap ditandai invalid agar tidak ganda dalam 1 dokumen
-     * - NIK yang sudah ada di database warga tetap VALID untuk dikonfirmasi, namun ditandai berulang/sudah terdaftar
-     */
+    public function storeKtpFile(UploadedFile $file, string $folder): string
+    {
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'jpg');
+        if ($ext === 'jpeg') {
+            $ext = 'jpg';
+        }
+        $filename = Str::uuid()->toString() . '.' . $ext;
+        $stored = $file->storeAs($folder, $filename, 'local');
+        if (!$stored) {
+            throw new \DomainException('Gagal menyimpan berkas foto KTP ke penyimpanan.');
+        }
+
+        $fullPath = Storage::disk('local')->path($stored);
+        $info = @getimagesize($fullPath);
+        if ($info === false || ($info[0] ?? 0) < 200 || ($info[1] ?? 0) < 120) {
+            Storage::disk('local')->delete($stored);
+            throw new \DomainException('Resolusi foto KTP terlalu kecil atau berkas gambar tidak terbaca.');
+        }
+
+        return $stored;
+    }
+
+    public function inspectKtp(?string $ktpPath, ?string $nik, ?string $name): ?string
+    {
+        if (!$ktpPath || !Storage::disk('local')->exists($ktpPath)) {
+            return null;
+        }
+
+        $fullPath = Storage::disk('local')->path($ktpPath);
+        $tesseract = trim((string) @shell_exec('command -v tesseract 2>/dev/null'));
+        if ($tesseract !== '' && is_executable($tesseract)) {
+            $tmpBase = sys_get_temp_dir() . '/ktp_ocr_' . Str::random(10);
+            @shell_exec(escapeshellarg($tesseract) . ' ' . escapeshellarg($fullPath) . ' ' . escapeshellarg($tmpBase) . ' --psm 6 2>/dev/null');
+            $txtFile = $tmpBase . '.txt';
+            if (is_file($txtFile)) {
+                $ocrText = (string) @file_get_contents($txtFile);
+                @unlink($txtFile);
+
+                $notes = [];
+                $ocrDigits = preg_replace('/\D+/', '', $ocrText);
+                if ($nik && strlen($nik) === 16) {
+                    $notes[] = str_contains($ocrDigits, $nik)
+                        ? 'NIK cocok di OCR'
+                        : 'NIK belum terbaca OCR';
+                }
+
+                $firstToken = preg_split('/\s+/', trim((string) $name))[0] ?? '';
+                if (mb_strlen($firstToken) >= 3) {
+                    $notes[] = stripos($ocrText, $firstToken) !== false
+                        ? 'Nama cocok di OCR'
+                        : 'Nama perlu cek admin';
+                }
+
+                if ($notes) {
+                    return implode(' · ', $notes);
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function revalidate(WargaImport $import): void
     {
         $existingCounts = Warga::query()
@@ -154,6 +228,7 @@ class WargaImportService
             $err = null;
             $status = 'valid';
             $nik = $row->nik;
+            $hasKtp = filled($row->ktp_path) && Storage::disk('local')->exists($row->ktp_path);
 
             if (mb_strlen(trim((string) $row->name)) < 3) {
                 $err = 'Nama minimal 3 karakter.';
@@ -161,6 +236,8 @@ class WargaImportService
                 $err = 'NIK harus 16 digit angka.';
             } elseif (!Fmt::validPhone($row->phone)) {
                 $err = 'Nomor telepon tidak valid (contoh 081234567890).';
+            } elseif (!$hasKtp) {
+                $err = 'Foto KTP wajib diunggah.';
             }
 
             if ($err) {
@@ -189,42 +266,69 @@ class WargaImportService
         ]);
     }
 
-    public function updateRow(WargaImport $import, WargaImportRow $row, array $d): void
+    public function updateRow(WargaImport $import, WargaImportRow $row, array $d, ?UploadedFile $ktpFile = null): void
     {
         $nik = preg_replace('/\D+/', '', (string) ($d['nik'] ?? ''));
+        $name = trim((string) ($d['name'] ?? ''));
+        $ktpPath = $row->ktp_path;
+
+        if ($ktpFile) {
+            if ($ktpPath && Storage::disk('local')->exists($ktpPath)) {
+                Storage::disk('local')->delete($ktpPath);
+            }
+            $ktpPath = $this->storeKtpFile($ktpFile, "warga-ktp/draft/{$import->id}");
+        }
+
+        $checkNote = $this->inspectKtp($ktpPath, $nik !== '' ? $nik : null, $name);
+
         $row->update([
-            'name'      => trim((string) ($d['name'] ?? '')),
-            'nik'       => $nik !== '' ? $nik : null,
-            'nik_hash'  => $nik !== '' ? Customer::hashNik($nik) : null,
-            'nik_last4' => $nik !== '' ? substr($nik, -4) : null,
-            'phone'     => trim((string) ($d['phone'] ?? '')),
+            'name'           => $name,
+            'nik'            => $nik !== '' ? $nik : null,
+            'nik_hash'       => $nik !== '' ? Customer::hashNik($nik) : null,
+            'nik_last4'      => $nik !== '' ? substr($nik, -4) : null,
+            'phone'          => trim((string) ($d['phone'] ?? '')),
+            'ktp_path'       => $ktpPath,
+            'ktp_check_note' => $checkNote,
         ]);
         $this->revalidate($import);
     }
 
     public function deleteRow(WargaImport $import, WargaImportRow $row): void
     {
+        if ($row->ktp_path && Storage::disk('local')->exists($row->ktp_path)) {
+            Storage::disk('local')->delete($row->ktp_path);
+        }
         $row->delete();
         $this->revalidate($import);
     }
 
-    public function addRow(WargaImport $import, array $d): WargaImportRow
+    public function addRow(WargaImport $import, array $d, ?UploadedFile $ktpFile = null): WargaImportRow
     {
         $nik = preg_replace('/\D+/', '', (string) ($d['nik'] ?? ''));
+        $name = trim((string) ($d['name'] ?? ''));
+        $ktpPath = null;
+
+        if ($ktpFile) {
+            $ktpPath = $this->storeKtpFile($ktpFile, "warga-ktp/draft/{$import->id}");
+        }
+
+        $checkNote = $this->inspectKtp($ktpPath, $nik !== '' ? $nik : null, $name);
+
         $row = $import->rows()->create([
-            'row_no'    => (int) $import->rows()->max('row_no') + 1,
-            'name'      => trim((string) ($d['name'] ?? '')),
-            'nik'       => $nik !== '' ? $nik : null,
-            'nik_hash'  => $nik !== '' ? Customer::hashNik($nik) : null,
-            'nik_last4' => $nik !== '' ? substr($nik, -4) : null,
-            'phone'     => trim((string) ($d['phone'] ?? '')),
-            'status'    => 'valid',
+            'row_no'         => (int) $import->rows()->max('row_no') + 1,
+            'name'           => $name,
+            'nik'            => $nik !== '' ? $nik : null,
+            'nik_hash'       => $nik !== '' ? Customer::hashNik($nik) : null,
+            'nik_last4'      => $nik !== '' ? substr($nik, -4) : null,
+            'phone'          => trim((string) ($d['phone'] ?? '')),
+            'ktp_path'       => $ktpPath,
+            'ktp_check_note' => $checkNote,
+            'status'         => 'invalid',
         ]);
         $this->revalidate($import);
         return $row;
     }
 
-    /** Simpan seluruh baris valid ke database warga (termasuk warga berulang per transaksi/dokumen). */
     public function confirm(WargaImport $import): int
     {
         if ($import->status === 'confirmed') {
@@ -233,14 +337,25 @@ class WargaImportService
         $this->revalidate($import);
         $import->refresh();
         if ($import->valid_rows < 1) {
-            throw new \DomainException('Belum ada data valid yang bisa disimpan. Perbaiki atau hapus baris bermasalah.');
+            throw new \DomainException('Belum ada data valid (lengkap Nama, NIK, No. Telepon, dan Foto KTP) yang bisa disimpan.');
         }
+
         return DB::transaction(function () use ($import) {
             $saved = 0;
             foreach ($import->rows()->where('status', 'valid')->get() as $r) {
                 $existingCount = Warga::where('nik_hash', $r->nik_hash)->count();
                 $isRepeat = $existingCount > 0;
                 $repeatCount = $existingCount + 1;
+
+                $finalKtpPath = $r->ktp_path;
+                if ($r->ktp_path && Storage::disk('local')->exists($r->ktp_path)) {
+                    $ext = pathinfo($r->ktp_path, PATHINFO_EXTENSION) ?: 'jpg';
+                    $targetPath = "warga-ktp/confirmed/{$import->id}/" . Str::uuid()->toString() . ".{$ext}";
+                    if (Storage::disk('local')->copy($r->ktp_path, $targetPath)) {
+                        Storage::disk('local')->delete($r->ktp_path);
+                        $finalKtpPath = $targetPath;
+                    }
+                }
 
                 Warga::create([
                     'pac_user_id'       => $import->user_id,
@@ -252,6 +367,9 @@ class WargaImportService
                     'phone'             => Fmt::normalizePhone((string) $r->phone),
                     'source'            => $import->original_name,
                     'validation_status' => 'valid',
+                    'ktp_path'          => $finalKtpPath,
+                    'ktp_status'        => 'pending',
+                    'ktp_note'          => $r->ktp_check_note,
                     'is_repeat'         => $isRepeat,
                     'repeat_count'      => $repeatCount,
                 ]);
@@ -262,13 +380,20 @@ class WargaImportService
         });
     }
 
-    /** Template Excel rapi berbentuk tabel untuk diunduh PAC. */
     public function template(): string
     {
-        return SimpleXlsx::build('Daftar Warga', [
+        $sheetRows = [
+            ['TEMPLATE IMPORT DATA WARGA - GERAI PANGAN', '', '', ''],
+            ['Catatan: Isi mulai baris setelah header (No, Nama, NIK, Nomor Telepon). NIK 16 digit & Nomor Telepon ditulis sebagai teks.', '', '', ''],
             ['No', 'Nama', 'NIK', 'Nomor Telepon'],
             [1, 'Contoh: Siti Aminah', '3202000000000001', '081234567890'],
             [2, 'Contoh: Budi Santoso', '3202000000000002', '085612345678'],
-        ], [0, 2]);
+        ];
+
+        for ($i = 3; $i <= 20; $i++) {
+            $sheetRows[] = [$i, '', '', ''];
+        }
+
+        return SimpleXlsx::build('Daftar Warga', $sheetRows, [0, 2, 3]);
     }
 }

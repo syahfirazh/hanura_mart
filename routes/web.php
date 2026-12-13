@@ -127,6 +127,7 @@ Route::middleware('role:pac')->prefix('pac')->name('pac.')->group(function () {
     Route::get('/dokumen-warga/template', [Pac\PacWargaController::class, 'template'])->name('warga.template');
     Route::post('/dokumen-warga', [Pac\PacWargaController::class, 'upload'])->middleware('throttle:10,1')->name('warga.upload');
     Route::get('/dokumen-warga/{import}', [Pac\PacWargaController::class, 'preview'])->name('warga.preview');
+    Route::get('/dokumen-warga/{import}/baris/{row}/ktp', [Pac\PacWargaController::class, 'rowKtp'])->name('warga.row.ktp');
     Route::post('/dokumen-warga/{import}/baris', [Pac\PacWargaController::class, 'addRow'])->name('warga.row.add');
     Route::put('/dokumen-warga/{import}/baris/{row}', [Pac\PacWargaController::class, 'updateRow'])->name('warga.row.update');
     Route::delete('/dokumen-warga/{import}/baris/{row}', [Pac\PacWargaController::class, 'deleteRow'])->name('warga.row.delete');
@@ -223,6 +224,9 @@ Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function
     Route::post('/pac/{user}/toggle', [Admin\PacController::class, 'toggle'])->name('pacs.toggle');
     Route::get('/data-warga', [Admin\WargaController::class, 'index'])->name('warga');
     Route::get('/data-warga/excel', [Admin\WargaController::class, 'exportExcel'])->name('warga.excel');
+    Route::get('/data-warga/pdf', [Admin\WargaController::class, 'exportPdf'])->name('warga.pdf');
+    Route::get('/data-warga/{warga}/ktp', [Admin\WargaController::class, 'ktp'])->name('warga.ktp');
+    Route::post('/data-warga/{warga}/validasi-ktp', [Admin\WargaController::class, 'verifyKtp'])->name('warga.ktp.verify');
     Route::get('/data-warga/{import}/berkas', [Admin\WargaController::class, 'file'])->name('warga.file');
 
     // Borongan & stokis (pengiriman barang DPC -> Stokis tanpa pembayaran, terbit invoice)
@@ -315,4 +319,6 @@ Route::middleware('role:owner')->prefix('owner')->name('owner.')->group(function
     Route::get('/bukti-pembayaran/{payment}', [FileController::class, 'paymentProof'])->name('payment.proof');
     Route::get('/data-warga', [OwnerController::class, 'warga'])->name('warga');
     Route::get('/data-warga/excel', [OwnerController::class, 'wargaExcel'])->name('warga.excel');
+    Route::get('/data-warga/pdf', [OwnerController::class, 'wargaPdf'])->name('warga.pdf');
+    Route::get('/data-warga/{warga}/ktp', [OwnerController::class, 'wargaKtp'])->name('warga.ktp');
 });

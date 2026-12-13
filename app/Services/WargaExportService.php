@@ -8,19 +8,13 @@ use App\Models\User;
 use App\Models\Warga;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
-use PhpOffice\PhpSpreadsheet\Style\Border;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
-use Symfony\Component\HttpFoundation\StreamedResponse;
-use ZipArchive;
+use Illuminate\Support\Facades\Storage;
 
 class WargaExportService
 {
     public function query(Request $request): Builder
     {
-        $q = Warga::with(['pac.pacProfile.dapil', 'pac.pacProfile.district', 'import'])->latest('id');
+        $q = Warga::with(['pac.pacProfile.dapil', 'pac.pacProfile.district', 'import', 'verifier'])->latest('id');
 
         if ($pacId = $request->query('pac_id')) {
             $q->where('pac_user_id', $pacId);
@@ -46,6 +40,12 @@ class WargaExportService
             }
         }
 
+        if ($ktpStatus = $request->query('ktp_status')) {
+            if (in_array($ktpStatus, ['pending', 'verified', 'rejected'], true)) {
+                $q->where('ktp_status', $ktpStatus);
+            }
+        }
+
         if ($source = trim((string) $request->query('source'))) {
             $q->where('source', $source);
         }
@@ -58,9 +58,6 @@ class WargaExportService
         return $q;
     }
 
-    /**
-     * Menghitung total warga unik (tidak double counting meskipun membeli berkali-kali).
-     */
     public function uniqueCount(Request $request): int
     {
         $base = $this->query($request)->reorder();
@@ -72,9 +69,6 @@ class WargaExportService
         return (int) $withHash + (int) $withoutHash;
     }
 
-    /**
-     * Query rekap warga unik (1 baris per warga unik berdasarkan nik_hash).
-     */
     public function uniqueQuery(Request $request): Builder
     {
         $ids = $this->query($request)
@@ -83,7 +77,7 @@ class WargaExportService
             ->groupByRaw("COALESCE(NULLIF(nik_hash, ''), CONCAT('row_', id))")
             ->pluck('max_id');
 
-        return Warga::with(['pac.pacProfile.dapil', 'pac.pacProfile.district', 'import'])
+        return Warga::with(['pac.pacProfile.dapil', 'pac.pacProfile.district', 'import', 'verifier'])
             ->whereIn('id', $ids)
             ->latest('id');
     }
@@ -107,20 +101,146 @@ class WargaExportService
         ];
     }
 
-    public function downloadExcel(Request $request): StreamedResponse
+    public function buildCatatanWarga(Warga $w): string
+    {
+        $parts = [];
+        $times = max(1, (int) ($w->repeat_count ?: 1));
+
+        if ($w->is_repeat || $times > 1) {
+            $parts[] = "Warga sudah membeli/terdaftar sebanyak {$times} kali";
+        }
+
+        $note = trim((string) ($w->ktp_note ?? ''));
+        if ($note !== '' && stripos($note, 'gambar ') !== 0 && !preg_match('/^\d+x\d+px$/i', $note)) {
+            $parts[] = $note;
+        }
+
+        return $parts ? implode(' · ', $parts) : '-';
+    }
+
+    protected function resolveKtpLocalPath(?string $ktpPath): ?string
+    {
+        if (!$ktpPath || !Storage::disk('local')->exists($ktpPath)) {
+            return null;
+        }
+        $full = Storage::disk('local')->path($ktpPath);
+        return is_file($full) ? $full : null;
+    }
+
+    protected function makeResizedTempImage(string $sourcePath, int $maxWidth = 240, int $maxHeight = 160): ?string
+    {
+        if (!function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) {
+            return null;
+        }
+
+        $raw = @file_get_contents($sourcePath);
+        if (!$raw) {
+            return null;
+        }
+
+        $src = @imagecreatefromstring($raw);
+        if (!$src) {
+            return null;
+        }
+
+        $origW = imagesx($src);
+        $origH = imagesy($src);
+        if ($origW < 1 || $origH < 1) {
+            imagedestroy($src);
+            return null;
+        }
+
+        $ratio = min($maxWidth / $origW, $maxHeight / $origH, 1.0);
+        $newW = max(1, (int) round($origW * $ratio));
+        $newH = max(1, (int) round($origH * $ratio));
+
+        $dst = imagecreatetruecolor($newW, $newH);
+        $white = imagecolorallocate($dst, 255, 255, 255);
+        imagefill($dst, 0, 0, $white);
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'ktp_thumb_') . '.jpg';
+        imagejpeg($dst, $tmp, 85);
+
+        imagedestroy($dst);
+        imagedestroy($src);
+
+        return is_file($tmp) ? $tmp : null;
+    }
+
+    public function buildKtpBase64(?string $ktpPath): ?string
+    {
+        $full = $this->resolveKtpLocalPath($ktpPath);
+        if (!$full) {
+            return null;
+        }
+
+        $resized = $this->makeResizedTempImage($full, 240, 160);
+        $target = $resized ?: $full;
+        $bytes = @file_get_contents($target);
+
+        if ($resized && $resized !== $full) {
+            @unlink($resized);
+        }
+
+        if (!$bytes) {
+            return null;
+        }
+
+        $mime = function_exists('mime_content_type') ? (@mime_content_type($target) ?: 'image/jpeg') : 'image/jpeg';
+        return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+    }
+
+    public function downloadPdf(Request $request)
+    {
+        $isUniqueMode = $request->query('mode') === 'unique';
+        $rows = ($isUniqueMode ? $this->uniqueQuery($request) : $this->query($request))->get();
+
+        $items = $rows->map(function (Warga $w) {
+            return [
+                'warga'   => $w,
+                'ktp_src' => $this->buildKtpBase64($w->ktp_path),
+                'catatan' => $this->buildCatatanWarga($w),
+            ];
+        });
+
+        $filename = ($isUniqueMode ? 'rekap-warga-unik-ktp-' : 'data-warga-ktp-') . now()->format('Y-m-d-His') . '.pdf';
+        $title = $isUniqueMode ? 'Rekap Data Warga Unik & Foto KTP' : 'Laporan Data Warga & Foto KTP';
+
+        if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.warga', [
+                'items'     => $items,
+                'title'     => $title,
+                'generated' => now()->format('d/m/Y H:i'),
+            ])->setPaper('a4', 'landscape');
+
+            return $pdf->download($filename);
+        }
+
+        return response()->view('pdf.warga', [
+            'items'     => $items,
+            'title'     => $title,
+            'generated' => now()->format('d/m/Y H:i'),
+            'printMode' => true,
+        ]);
+    }
+
+    public function downloadExcel(Request $request)
     {
         $isUniqueMode = $request->query('mode') === 'unique';
         $rows = ($isUniqueMode ? $this->uniqueQuery($request) : $this->query($request))->get();
 
         $headers = [
             'No',
+            'Foto KTP',
             'Nama Warga',
-            'NIK (Tersamar)',
+            'NIK',
             'No. Telepon',
             'Status Warga',
             'Ke- Berapa',
+            'Validasi KTP',
+            'Catatan',
             'Asal PAC',
-            'Koordinator PAC',
             'Kecamatan PAC',
             'Dapil PAC',
             'Sumber Data',
@@ -135,13 +255,15 @@ class WargaExportService
 
             $dataRows[] = [
                 $idx + 1,
+                $w->ktp_path ? 'Ada Foto KTP' : 'Belum Ada',
                 (string) $w->name,
-                (string) ($w->nik_masked ?: '-'),
+                (string) ($w->nik ?: '-'),
                 (string) ($w->phone ?: '-'),
                 (string) ($w->is_repeat ? 'Sudah Terdaftar (Berulang)' : 'Warga Baru'),
                 (int) max(1, (int) ($w->repeat_count ?: 1)),
+                (string) $w->ktp_status_label,
+                $this->buildCatatanWarga($w),
                 (string) ($profile?->pac_name ?? $w->pac?->name ?? '-'),
-                (string) ($profile?->coordinator_name ?? '-'),
                 (string) ($profile?->district?->name ?? '-'),
                 (string) $dapilName,
                 (string) ($w->source ?: '-'),
@@ -149,188 +271,218 @@ class WargaExportService
             ];
         }
 
-        $filename = ($isUniqueMode ? 'rekap-warga-unik-' : 'data-warga-') . now()->format('Y-m-d-His') . '.xlsx';
+        if (class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
+            $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Data Warga');
 
-        if (class_exists(Spreadsheet::class)) {
-            return response()->streamDownload(function () use ($headers, $dataRows) {
-                $spreadsheet = new Spreadsheet();
-                $sheet = $spreadsheet->getActiveSheet();
-                $sheet->setTitle('Data Warga');
+            $sheet->fromArray($headers, null, 'A1');
+            $headerStyle = $sheet->getStyle('A1:N1');
+            $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+            $headerStyle->getFill()
+                ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                ->getStartColor()->setARGB('FF143326');
+            $headerStyle->getAlignment()
+                ->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER)
+                ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
+                ->setWrapText(true);
+            $headerStyle->getBorders()->getAllBorders()
+                ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+                ->getColor()->setARGB('FF0F261C');
+            $sheet->getRowDimension(1)->setRowHeight(28);
+            $sheet->freezePane('A2');
 
-                $sheet->fromArray($headers, null, 'A1');
-                $headerStyle = $sheet->getStyle('A1:L1');
-                $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
-                $headerStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF143326');
-                $headerStyle->getAlignment()
-                    ->setHorizontal(Alignment::HORIZONTAL_CENTER)
-                    ->setVertical(Alignment::VERTICAL_CENTER);
-                $headerStyle->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)
-                    ->getColor()->setARGB('FF0F261C');
-                $sheet->getRowDimension(1)->setRowHeight(26);
-                $sheet->freezePane('A2');
+            $tempThumbs = [];
+            if (!empty($dataRows)) {
+                $sheet->fromArray($dataRows, null, 'A2');
+                $lastRow = count($dataRows) + 1;
 
-                if (!empty($dataRows)) {
-                    $sheet->fromArray($dataRows, null, 'A2');
-                    $lastRow = count($dataRows) + 1;
-                    $bodyRange = "A2:L{$lastRow}";
-                    $sheet->getStyle($bodyRange)->getBorders()->getAllBorders()
-                        ->setBorderStyle(Border::BORDER_THIN)
-                        ->getColor()->setARGB('FFD1D5DB');
-                    $sheet->getStyle($bodyRange)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+                $sheet->getStyle("A2:N{$lastRow}")->getBorders()->getAllBorders()
+                    ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+                    ->getColor()->setARGB('FFCBD5E1');
+                $sheet->getStyle("A2:N{$lastRow}")->getAlignment()
+                    ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true);
 
-                    for ($r = 2; $r <= $lastRow; $r++) {
-                        $sheet->getRowDimension($r)->setRowHeight(21);
-                        if ($r % 2 === 1) {
-                            $sheet->getStyle("A{$r}:L{$r}")->getFill()
-                                ->setFillType(Fill::FILL_SOLID)
-                                ->getStartColor()->setARGB('FFF9FAFB');
-                        }
+                foreach ($rows as $i => $w) {
+                    $excelRow = $i + 2;
+                    $sheet->setCellValueExplicit(
+                        "D{$excelRow}",
+                        (string) ($w->nik ?: '-'),
+                        \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+                    );
+                    $sheet->setCellValueExplicit(
+                        "E{$excelRow}",
+                        (string) ($w->phone ?: '-'),
+                        \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+                    );
+
+                    $localKtp = $this->resolveKtpLocalPath($w->ktp_path);
+                    $thumb = $localKtp ? $this->makeResizedTempImage($localKtp, 240, 160) : null;
+
+                    if ($thumb && is_file($thumb)) {
+                        $tempThumbs[] = $thumb;
+                        $sheet->setCellValueExplicit("B{$excelRow}", '', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                        $sheet->getRowDimension($excelRow)->setRowHeight(125);
+
+                        $drawing = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
+                        $drawing->setName('KTP_' . $w->id);
+                        $drawing->setDescription('Foto KTP ' . $w->name);
+                        $drawing->setPath($thumb);
+                        $drawing->setHeight(112);
+                        $drawing->setCoordinates("B{$excelRow}");
+                        $drawing->setOffsetX(10);
+                        $drawing->setOffsetY(6);
+                        $drawing->setWorksheet($sheet);
+                    } else {
+                        $sheet->getRowDimension($excelRow)->setRowHeight(26);
                     }
 
-                    $sheet->getStyle("A2:A{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                    $sheet->getStyle("C2:C{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                    $sheet->getStyle("F2:F{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                    $sheet->getStyle("L2:L{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    if ($excelRow % 2 === 1) {
+                        $sheet->getStyle("A{$excelRow}:N{$excelRow}")->getFill()
+                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                            ->getStartColor()->setARGB('FFF8FAFC');
+                    }
                 }
 
-                foreach (range('A', 'L') as $col) {
-                    $sheet->getColumnDimension($col)->setAutoSize(true);
-                }
+                $sheet->getStyle("A2:A{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("B2:B{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("D2:E{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("G2:H{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("N2:N{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+            }
 
-                $writer = new Xlsx($spreadsheet);
-                $writer->save('php://output');
-            }, $filename, [
-                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            ]);
+            $widths = [
+                'A' => 6,
+                'B' => 28,
+                'C' => 26,
+                'D' => 20,
+                'E' => 17,
+                'F' => 24,
+                'G' => 12,
+                'H' => 16,
+                'I' => 36,
+                'J' => 22,
+                'K' => 20,
+                'L' => 18,
+                'M' => 24,
+                'N' => 18,
+            ];
+            foreach ($widths as $col => $width) {
+                $sheet->getColumnDimension($col)->setAutoSize(false)->setWidth($width);
+            }
+
+            $baseTmp = tempnam(sys_get_temp_dir(), 'warga_xlsx_');
+            $tmpFile = $baseTmp . '.xlsx';
+            @unlink($baseTmp);
+
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save($tmpFile);
+
+            foreach ($tempThumbs as $tmpImg) {
+                @unlink($tmpImg);
+            }
+
+            while (ob_get_level() > 0) {
+                @ob_end_clean();
+            }
+
+            $filename = ($isUniqueMode ? 'rekap-warga-unik-' : 'data-warga-') . now()->format('Y-m-d-His') . '.xlsx';
+
+            return response()->download($tmpFile, $filename, [
+                'Content-Type'           => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'X-Content-Type-Options' => 'nosniff',
+            ])->deleteFileAfterSend(true);
         }
 
-        return response()->streamDownload(function () use ($headers, $dataRows) {
-            echo $this->buildOpenXmlXlsx($headers, $dataRows);
-        }, $filename, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        ]);
-    }
-
-    protected function buildOpenXmlXlsx(array $headers, array $dataRows): string
-    {
-        $colLetter = function (int $index): string {
-            $letters = '';
-            while ($index >= 0) {
-                $letters = chr(($index % 26) + 65) . $letters;
-                $index = intdiv($index, 26) - 1;
-            }
-            return $letters;
+        $escape = function ($val): string {
+            $str = (string) $val;
+            $str = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $str) ?? '';
+            return htmlspecialchars($str, ENT_XML1 | ENT_QUOTES, 'UTF-8');
         };
 
-        $escape = fn ($val): string => htmlspecialchars((string) $val, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $colWidths = [42, 140, 185, 135, 120, 165, 72, 115, 245, 155, 140, 125, 175, 125];
+        $colsXml = '';
+        foreach ($colWidths as $width) {
+            $colsXml .= '<Column ss:Width="' . $width . '"/>';
+        }
 
-        $sheetRowsXml = '';
-        $allRows = array_merge([$headers], $dataRows);
+        $headerCells = '';
+        foreach ($headers as $h) {
+            $headerCells .= '<Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">' . $escape($h) . '</Data></Cell>';
+        }
+        $rowsXml = '<Row ss:AutoFitHeight="0" ss:Height="28">' . $headerCells . '</Row>';
 
-        foreach ($allRows as $rIdx => $row) {
-            $rowNum = $rIdx + 1;
-            $styleAttr = $rIdx === 0 ? ' s="1"' : ($rIdx % 2 === 0 ? ' s="3"' : ' s="2"');
-            $cellsXml = '';
+        foreach ($dataRows as $rIdx => $row) {
+            $isEven = ($rIdx % 2) === 1;
+            $bodyRowsXml = '';
+            $maxLines = 1;
 
             foreach (array_values($row) as $cIdx => $val) {
-                $ref = $colLetter($cIdx) . $rowNum;
-                $cellStyle = $styleAttr;
-                if ($rIdx > 0 && in_array($cIdx, [0, 2, 5, 11], true)) {
-                    $cellStyle = $rIdx % 2 === 0 ? ' s="5"' : ' s="4"';
+                $strVal = (string) $val;
+                $lines = max(1, (int) ceil(mb_strlen($strVal) / max(10, (int) ($colWidths[$cIdx] / 7.5))));
+                if ($lines > $maxLines) {
+                    $maxLines = $lines;
                 }
-                if ($rIdx > 0 && in_array($cIdx, [0, 5], true) && is_numeric($val)) {
-                    $cellsXml .= '<c r="' . $ref . '"' . $cellStyle . '><v>' . (int) $val . '</v></c>';
+
+                $isNumber = in_array($cIdx, [0, 6], true) && is_numeric($val);
+                $isCenter = in_array($cIdx, [0, 1, 3, 4, 6, 7, 13], true);
+
+                if ($isNumber) {
+                    $styleId = $isEven ? 'NumEven' : 'NumOdd';
+                    $bodyRowsXml .= '<Cell ss:StyleID="' . $styleId . '"><Data ss:Type="Number">' . (int) $val . '</Data></Cell>';
                 } else {
-                    $cellsXml .= '<c r="' . $ref . '" t="inlineStr"' . $cellStyle . '><is><t xml:space="preserve">' . $escape($val) . '</t></is></c>';
+                    $styleId = $isCenter
+                        ? ($isEven ? 'CenterEven' : 'CenterOdd')
+                        : ($isEven ? 'TextEven' : 'TextOdd');
+                    $bodyRowsXml .= '<Cell ss:StyleID="' . $styleId . '"><Data ss:Type="String">' . $escape($strVal) . '</Data></Cell>';
                 }
             }
 
-            $sheetRowsXml .= '<row r="' . $rowNum . '" ht="' . ($rIdx === 0 ? '26' : '21') . '" customHeight="1">' . $cellsXml . '</row>';
+            $rowHeight = max(24, $maxLines * 16 + 6);
+            $rowsXml .= '<Row ss:AutoFitHeight="1" ss:Height="' . $rowHeight . '">' . $bodyRowsXml . '</Row>';
         }
 
-        $worksheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            . '<sheetData>' . $sheetRowsXml . '</sheetData>'
-            . '</worksheet>';
+        $titleText = $isUniqueMode ? 'Rekap Data Warga Unik' : 'Laporan Data Warga';
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<?mso-application progid="Excel.Sheet"?>'
+            . '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"'
+            . ' xmlns:o="urn:schemas-microsoft-com:office:office"'
+            . ' xmlns:x="urn:schemas-microsoft-com:office:excel"'
+            . ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"'
+            . ' xmlns:html="http://www.w3.org/TR/REC-html40">'
+            . '<DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">'
+            . '<Title>' . $escape($titleText) . '</Title>'
+            . '</DocumentProperties>'
+            . '<Styles>'
+            . '<Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1F2937"/></Style>'
+            . '<Style ss:ID="HeaderStyle"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F261C"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#244C3B"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#244C3B"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#244C3B"/></Borders><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#143326" ss:Pattern="Solid"/></Style>'
+            . '<Style ss:ID="TextOdd"><Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>'
+            . '<Style ss:ID="TextEven"><Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style>'
+            . '<Style ss:ID="CenterOdd"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>'
+            . '<Style ss:ID="CenterEven"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style>'
+            . '<Style ss:ID="NumOdd"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Bold="1" ss:Color="#111827"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>'
+            . '<Style ss:ID="NumEven"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Bold="1" ss:Color="#111827"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style>'
+            . '</Styles>'
+            . '<Worksheet ss:Name="Data Warga">'
+            . '<Table ss:ExpandedColumnCount="' . count($headers) . '" ss:ExpandedRowCount="' . (count($dataRows) + 1) . '" x:FullColumns="1" x:FullRows="1">'
+            . $colsXml
+            . $rowsXml
+            . '</Table>'
+            . '<WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>1</SplitHorizontal><TopRowBottomPane>1</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions>'
+            . '</Worksheet>'
+            . '</Workbook>';
 
-        $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="2">'
-            . '<font><sz val="11"/><name val="Calibri"/></font>'
-            . '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
-            . '</fonts>'
-            . '<fills count="4">'
-            . '<fill><patternFill patternType="none"/></fill>'
-            . '<fill><patternFill patternType="gray125"/></fill>'
-            . '<fill><patternFill patternType="solid"><fgColor rgb="FF143326"/><bgColor indexed="64"/></patternFill></fill>'
-            . '<fill><patternFill patternType="solid"><fgColor rgb="FFF9FAFB"/><bgColor indexed="64"/></patternFill></fill>'
-            . '</fills>'
-            . '<borders count="2">'
-            . '<border><left/><right/><top/><bottom/><diagonal/></border>'
-            . '<border>'
-            . '<left style="thin"><color rgb="FFD1D5DB"/></left>'
-            . '<right style="thin"><color rgb="FFD1D5DB"/></right>'
-            . '<top style="thin"><color rgb="FFD1D5DB"/></top>'
-            . '<bottom style="thin"><color rgb="FFD1D5DB"/></bottom>'
-            . '<diagonal/>'
-            . '</border>'
-            . '</borders>'
-            . '<cellXfs count="6">'
-            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
-            . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>'
-            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"><alignment vertical="center"/></xf>'
-            . '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFill="1" applyBorder="1"><alignment vertical="center"/></xf>'
-            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>'
-            . '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>'
-            . '</cellXfs>'
-            . '</styleSheet>';
+        $filename = ($isUniqueMode ? 'rekap-warga-unik-' : 'data-warga-') . now()->format('Y-m-d-His') . '.xls';
 
-        $workbookXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            . '<sheets><sheet name="Data Warga" sheetId="1" r:id="rId1"/></sheets>'
-            . '</workbook>';
-
-        $relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-            . '</Relationships>';
-
-        $rootRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-            . '</Relationships>';
-
-        $contentTypesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-            . '<Default Extension="xml" ContentType="application/xml"/>'
-            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-            . '</Types>';
-
-        $contentTypesXml = str_replace(
-            'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"',
-            'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"',
-            $contentTypesXml
-        );
-
-        $tmpFile = tempnam(sys_get_temp_dir(), 'warga_xlsx_');
-        $zip = new ZipArchive();
-        $zip->open($tmpFile, ZipArchive::OVERWRITE);
-        $zip->addFromString('[Content_Types].xml', $contentTypesXml);
-        $zip->addFromString('_rels/.rels', $rootRelsXml);
-        $zip->addFromString('xl/workbook.xml', $workbookXml);
-        $zip->addFromString('xl/_rels/workbook.xml.rels', $relsXml);
-        $zip->addFromString('xl/styles.xml', $stylesXml);
-        $zip->addFromString('xl/worksheets/sheet1.xml', $worksheetXml);
-        $zip->close();
-
-        $binary = (string) file_get_contents($tmpFile);
-        @unlink($tmpFile);
-
-        return $binary;
+        return response()->streamDownload(function () use ($xml) {
+            while (ob_get_level() > 0) {
+                @ob_end_clean();
+            }
+            echo $xml;
+        }, $filename, [
+            'Content-Type'           => 'application/vnd.ms-excel; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

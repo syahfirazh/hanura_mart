@@ -7,11 +7,13 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\DistributionOrder;
 use App\Models\Order;
+use App\Models\Warga;
 use App\Models\WargaImport;
 use App\Services\ReportService;
 use App\Services\WargaExportService;
 use App\Support\Audit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 /** Owner: HANYA monitoring & laporan (read-only). Tidak ada aksi ubah data. */
 class OwnerController extends Controller
@@ -125,6 +127,20 @@ class OwnerController extends Controller
     {
         Audit::record('WARGA_EXPORT_EXCEL', 'Export data warga ke Excel oleh owner.', 'warga', null);
         return $exportService->downloadExcel($request);
+    }
+
+    public function wargaPdf(Request $request, WargaExportService $exportService)
+    {
+        Audit::record('WARGA_EXPORT_PDF', 'Export data warga (dengan foto KTP) ke PDF oleh owner.', 'warga', null);
+        return $exportService->downloadPdf($request);
+    }
+
+    public function wargaKtp(Warga $warga)
+    {
+        abort_unless(filled($warga->ktp_path) && Storage::disk('local')->exists($warga->ktp_path), 404);
+        Audit::record('WARGA_VIEW_KTP', "Owner melihat foto KTP warga #{$warga->id} ({$warga->name}).", 'warga', $warga->id);
+
+        return Storage::disk('local')->response($warga->ktp_path);
     }
 
     public function index(Request $r)  { return $this->reportIndex($r); }
