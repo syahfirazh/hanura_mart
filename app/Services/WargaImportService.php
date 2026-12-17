@@ -14,6 +14,12 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 /**
  * Unggah daftar warga (Excel / Word / CSV): baca -> deteksi kolom -> validasi ->
@@ -394,6 +400,163 @@ class WargaImportService
             $sheetRows[] = [$i, '', '', ''];
         }
 
+        if (class_exists(Spreadsheet::class)) {
+            return $this->buildTemplateWithPhpSpreadsheet('Daftar Warga', $sheetRows);
+        }
+
         return SimpleXlsx::build('Daftar Warga', $sheetRows, [0, 2]);
+    }
+
+    protected function buildTemplateWithPhpSpreadsheet(string $sheetTitle, array $rows): string
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle(mb_substr($sheetTitle, 0, 31));
+        $sheet->setShowGridlines(true);
+
+        $headerRowIndex = 3;
+
+        foreach ($rows as $idx => $row) {
+            $excelRow = $idx + 1;
+            $vals = array_values($row);
+
+            if ($idx === 0) {
+                $sheet->mergeCells("A{$excelRow}:D{$excelRow}");
+                $sheet->setCellValue("A{$excelRow}", (string) ($vals[0] ?? ''));
+                $sheet->getStyle("A{$excelRow}:D{$excelRow}")->applyFromArray([
+                    'font' => [
+                        'name'  => 'Calibri',
+                        'size'  => 14,
+                        'bold'  => true,
+                        'color' => ['rgb' => '14532D'],
+                    ],
+                    'fill' => [
+                        'fillType'   => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => 'ECFDF5'],
+                    ],
+                    'alignment' => [
+                        'horizontal' => Alignment::HORIZONTAL_LEFT,
+                        'vertical'   => Alignment::VERTICAL_CENTER,
+                    ],
+                ]);
+                $sheet->getRowDimension($excelRow)->setRowHeight(28);
+                continue;
+            }
+
+            if ($idx === 1) {
+                $sheet->mergeCells("A{$excelRow}:D{$excelRow}");
+                $sheet->setCellValue("A{$excelRow}", (string) ($vals[0] ?? ''));
+                $sheet->getStyle("A{$excelRow}:D{$excelRow}")->applyFromArray([
+                    'font' => [
+                        'name'   => 'Calibri',
+                        'size'   => 10,
+                        'italic' => true,
+                        'color'  => ['rgb' => '334155'],
+                    ],
+                    'alignment' => [
+                        'horizontal' => Alignment::HORIZONTAL_LEFT,
+                        'vertical'   => Alignment::VERTICAL_CENTER,
+                    ],
+                ]);
+                $sheet->getRowDimension($excelRow)->setRowHeight(21);
+                continue;
+            }
+
+            $isHeader = ($excelRow === $headerRowIndex);
+            $joined = strtolower(implode(' ', array_map(fn ($v) => (string) ($v ?? ''), $vals)));
+            $isExample = (!$isHeader && str_contains($joined, 'contoh:'));
+            $isOddData = (!$isHeader && !$isExample && (($excelRow - $headerRowIndex) % 2 === 0));
+
+            $colLetters = ['A', 'B', 'C', 'D'];
+            foreach ($colLetters as $cIdx => $col) {
+                $cellRef = "{$col}{$excelRow}";
+                $val = $vals[$cIdx] ?? '';
+
+                if ($isHeader || $cIdx === 2 || $cIdx === 3 || ($cIdx === 0 && $val !== '' && is_numeric($val))) {
+                    $sheet->setCellValueExplicit($cellRef, (string) $val, DataType::TYPE_STRING);
+                    if (!$isHeader) {
+                        $sheet->getStyle($cellRef)->getNumberFormat()->setFormatCode('@');
+                    }
+                } else {
+                    $sheet->setCellValue($cellRef, $val);
+                }
+            }
+
+            if ($isHeader) {
+                $sheet->getStyle("A{$excelRow}:D{$excelRow}")->applyFromArray([
+                    'font' => [
+                        'name'  => 'Calibri',
+                        'size'  => 11,
+                        'bold'  => true,
+                        'color' => ['rgb' => 'FFFFFF'],
+                    ],
+                    'fill' => [
+                        'fillType'   => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => '14532D'],
+                    ],
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color'       => ['rgb' => '14532D'],
+                        ],
+                    ],
+                    'alignment' => [
+                        'vertical' => Alignment::VERTICAL_CENTER,
+                    ],
+                ]);
+                $sheet->getStyle("A{$excelRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("B{$excelRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+                $sheet->getStyle("C{$excelRow}:D{$excelRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getRowDimension($excelRow)->setRowHeight(25);
+            } else {
+                $fillColor = $isExample ? 'ECFDF5' : ($isOddData ? 'F8FAFC' : 'FFFFFF');
+                $sheet->getStyle("A{$excelRow}:D{$excelRow}")->applyFromArray([
+                    'font' => [
+                        'name'   => 'Calibri',
+                        'size'   => $isExample ? 10 : 11,
+                        'italic' => $isExample,
+                        'color'  => ['rgb' => $isExample ? '14532D' : '1E293B'],
+                    ],
+                    'fill' => [
+                        'fillType'   => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => $fillColor],
+                    ],
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color'       => ['rgb' => 'CBD5E1'],
+                        ],
+                    ],
+                    'alignment' => [
+                        'vertical' => Alignment::VERTICAL_CENTER,
+                    ],
+                ]);
+                $sheet->getStyle("A{$excelRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("B{$excelRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+                $sheet->getStyle("C{$excelRow}:D{$excelRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getRowDimension($excelRow)->setRowHeight(21);
+            }
+        }
+
+        $sheet->getStyle('C4:D200')->getNumberFormat()->setFormatCode('@');
+
+        $sheet->getColumnDimension('A')->setWidth(10);
+        $sheet->getColumnDimension('B')->setWidth(32);
+        $sheet->getColumnDimension('C')->setWidth(24);
+        $sheet->getColumnDimension('D')->setWidth(22);
+
+        $tmpBase = tempnam(sys_get_temp_dir(), 'gpn_tpl_');
+        if ($tmpBase === false) {
+            throw new \RuntimeException('Gagal membuat berkas sementara untuk template.');
+        }
+        $xlsxPath = $tmpBase . '.xlsx';
+        @unlink($tmpBase);
+
+        $writer = new Xlsx($spreadsheet);
+        $writer->save($xlsxPath);
+        $spreadsheet->disconnectWorksheets();
+        unset($spreadsheet);
+
+        return $xlsxPath;
     }
 }
