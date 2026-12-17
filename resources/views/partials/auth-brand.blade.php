@@ -1,15 +1,30 @@
 @php
     $activeRole = strtoupper(trim($role ?? 'OWNER'));
+    $hasLion = in_array($activeRole, ['OWNER', 'ADMIN'], true);
 @endphp
 
 <div class="flex flex-col items-center select-none">
     <div class="inline-flex flex-col items-center">
-        {{-- Logo Singa (jarak rapat & simetris ke blok teks) --}}
-        <img
-            src="{{ asset('img/brand/hanura.png') }}"
-            alt="Logo Gerai Pangan Nurani"
-            class="w-16 h-16 object-contain mb-0.5 drop-shadow-sm"
-        >
+        @if ($hasLion)
+            <img
+                src="{{ asset('img/brand/hanura.png') }}"
+                alt="Logo Gerai Pangan Nurani"
+                class="w-16 h-16 object-contain mb-1.5 drop-shadow-sm"
+            >
+        @else
+            <div class="flex items-center justify-center gap-2.5 mb-2">
+                <img
+                    src="{{ asset('img/brand/gph.png') }}"
+                    alt="Gerai Pangan Hemat"
+                    class="w-12 h-12 rounded-full object-cover ring-2 ring-emerald-800/15 shadow-sm bg-white"
+                >
+                <img
+                    src="{{ asset('img/brand/gpn.png') }}"
+                    alt="Gerai Pangan Nurani"
+                    class="w-12 h-12 rounded-full object-cover ring-2 ring-amber-500/30 shadow-sm bg-white"
+                >
+            </div>
+        @endif
 
         {{-- Lebar disamakan persis dengan lebar blok GPN --}}
         <div class="w-[104px] flex flex-col items-stretch">

@@ -1,16 +1,31 @@
 @php
     $role = strtoupper(trim($role ?? 'OWNER'));
     $subtitle = $subtitle ?? null;
+    $hasLion = in_array($role, ['OWNER', 'ADMIN'], true);
 @endphp
 
 <div class="flex flex-col items-center select-none">
     <div class="inline-flex flex-col items-center">
-        {{-- Logo Singa (Rapat & Simetris ke Teks) --}}
-        <img
-            src="{{ asset('img/brand/hanura.png') }}"
-            alt="Logo Gerai Pangan Nurani"
-            class="w-16 h-16 object-contain mb-0.5 drop-shadow-sm"
-        >
+        @if ($hasLion)
+            <img
+                src="{{ asset('img/brand/hanura.png') }}"
+                alt="Logo Gerai Pangan Nurani"
+                class="w-16 h-16 object-contain mb-1.5 drop-shadow-sm"
+            >
+        @else
+            <div class="flex items-center justify-center gap-2.5 mb-2">
+                <img
+                    src="{{ asset('img/brand/gph.png') }}"
+                    alt="Gerai Pangan Hemat"
+                    class="w-12 h-12 rounded-full object-cover ring-2 ring-emerald-800/15 shadow-sm bg-white"
+                >
+                <img
+                    src="{{ asset('img/brand/gpn.png') }}"
+                    alt="Gerai Pangan Nurani"
+                    class="w-12 h-12 rounded-full object-cover ring-2 ring-amber-500/30 shadow-sm bg-white"
+                >
+            </div>
+        @endif
 
         {{-- Lebar disamakan persis dengan blok GPN --}}
         <div class="w-[108px] flex flex-col items-stretch">
@@ -32,38 +47,3 @@
         <p class="mt-3 text-xs text-slate-500 text-center">{{ $subtitle }}</p>
     @endif
 </div>
-```[cite: 7]
-
----
-
-### 2. Cara Memanggilnya di View Folder `auth/`
-
-Buka file-file login di dalam folder `resources/views/auth/` (atau view login masing-masing role) lalu pasang `@include` yang sama agar posisi dan lebar tulisan role identik di semua form login[cite: 25]:
-
-```blade
-{{-- Login Owner --}}
-@include('partials.login-brand-header', [
-    'role' => 'OWNER',
-    'subtitle' => 'Panel Monitoring Eksekutif'
-])
-
-{{-- Login Admin DPC --}}
-@include('partials.login-brand-header', [
-    'role' => 'ADMIN',
-    'subtitle' => 'Portal Administrasi & Kasir DPC'
-])
-
-{{-- Login Stokis --}}
-@include('partials.login-brand-header', [
-    'role' => 'STOKIS',
-    'subtitle' => 'Portal Gudang & Distribusi'
-])
-
-{{-- Login PAC --}}
-@include('partials.login-brand-header', [
-    'role' => 'PAC',
-    'subtitle' => 'Portal Koordinator Wilayah PAC'
-])
-```[cite: 25]
-
-*(Catatan: path gambar disesuaikan ke `asset('img/brand/hanura.png')` mengikuti struktur aset yang dipakai di aplikasi)*[cite: 7]. Kalau di dalam folder `resources/views/auth/` nama file login-nya berbeda (misalnya `login.blade.php` tunggal dengan variabel role), kirimkan saja isi file login tersebut ke sini biar langsung pas.

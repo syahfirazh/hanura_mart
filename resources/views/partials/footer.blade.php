@@ -3,11 +3,23 @@
     <div class="max-w-7xl mx-auto px-6 pt-16 pb-8 relative">
         <div class="grid md:grid-cols-4 gap-10">
             <div class="md:col-span-2 space-y-4">
-                @include('partials.brand', ['size' => 'lg', 'dark' => true])
+                @include('partials.brand', ['size' => 'lg', 'dark' => true, 'forceHanura' => false])
                 <p class="text-sm leading-relaxed max-w-md">Gerai Pangan Nurani &amp; Gerai Pangan Hemat menyediakan kebutuhan pokok berkualitas dengan harga bersahabat dan hemat untuk rakyat. Yang Berpihak Kepada Daerah dan Rakyat.</p>
-                <div class="flex items-center gap-3">
-                    <img src="{{ asset('img/brand/gph.png') }}" alt="Gerai Pangan Hemat" class="h-14 w-14 rounded-full">
-                    <img src="{{ asset('img/brand/gpn.png') }}" alt="Gerai Pangan Nurani" class="h-14 w-14 rounded-full">
+                <div class="flex flex-wrap items-center gap-3 pt-1">
+                    <div class="inline-flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-2xl px-3 py-2">
+                        <img src="{{ asset('img/brand/gph.png') }}" alt="Gerai Pangan Hemat" class="h-10 w-10 rounded-full object-cover shrink-0">
+                        <div class="leading-tight">
+                            <p class="text-xs font-extrabold text-white tracking-wide">GPH</p>
+                            <p class="text-[11px] text-sage/80">Gerai Pangan Hemat</p>
+                        </div>
+                    </div>
+                    <div class="inline-flex items-center gap-2.5 bg-white/5 border border-white/10 rounded-2xl px-3 py-2">
+                        <img src="{{ asset('img/brand/gpn.png') }}" alt="Gerai Pangan Nurani" class="h-10 w-10 rounded-full object-cover shrink-0">
+                        <div class="leading-tight">
+                            <p class="text-xs font-extrabold text-white tracking-wide">GPN</p>
+                            <p class="text-[11px] text-sage/80">Gerai Pangan Nurani</p>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div>
@@ -38,10 +50,10 @@
                 </ul>
             </div>
         </div>
-        <div class="border-t border-white/10 mt-12 pt-6 flex flex-col md:flex-row justify-between items-center gap-4 text-xs">
+        <div class="border-t border-white/10 mt-12 pt-6 relative flex flex-col md:flex-row justify-between items-center gap-4 text-xs">
             <p>© {{ date('Y') }} {{ config('hanura.name') }}. Hak cipta dilindungi.</p>
             {{-- Akses internal: TIDAK terlihat. Muncul hanya saat kursor diarahkan ke area ini (atau fokus keyboard / ketuk di layar sentuh). --}}
-            <div id="internalZone" class="group flex items-center gap-4 pl-10 py-3 -my-3 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300" aria-label="Akses internal">
+            <div id="internalZone" class="group flex items-center gap-4 py-3 -my-3 md:absolute md:left-1/2 md:-translate-x-1/2 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-300" aria-label="Akses internal">
                 <i class="fa-solid fa-lock text-[10px]"></i>
                 <a href="{{ route('admin.login') }}" class="hover:text-white" tabindex="0">Admin</a>
                 <a href="{{ route('stokis.login') }}" class="hover:text-white" tabindex="0">Stokis</a>

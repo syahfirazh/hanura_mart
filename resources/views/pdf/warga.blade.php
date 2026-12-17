@@ -13,19 +13,32 @@
         background: #ffffff;
     }
     .header-box {
-        border-bottom: 2px solid #143326;
+        border-bottom: 3px solid #143326;
         padding-bottom: 10px;
         margin-bottom: 14px;
     }
-    .header-top {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 12px;
+    .header-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+    .header-table td {
+        border: 0 !important;
+        padding: 0 !important;
+        vertical-align: middle;
+        background: transparent !important;
+    }
+    .brand-row img {
+        height: 40px;
+        width: auto;
+        vertical-align: middle;
+        margin-right: 6px;
+    }
+    .brand-circle {
+        border-radius: 50%;
     }
     h1 {
-        font-size: 16px;
-        margin: 0 0 4px;
+        font-size: 15px;
+        margin: 0 0 3px;
         color: #143326;
         letter-spacing: 0.2px;
     }
@@ -39,23 +52,23 @@
         background: #f0fdf4;
         border: 1px solid #bbf7d0;
         color: #143326;
-        padding: 4px 10px;
+        padding: 5px 10px;
         border-radius: 8px;
         font-size: 8.5px;
         font-weight: bold;
     }
-    table {
+    table.data-table {
         width: 100%;
         border-collapse: collapse;
         table-layout: fixed;
     }
-    th, td {
+    table.data-table th, table.data-table td {
         border: 1px solid #cbd5e1;
         padding: 7px 8px;
         vertical-align: middle;
         word-wrap: break-word;
     }
-    th {
+    table.data-table th {
         background: #143326;
         color: #ffffff;
         font-size: 8px;
@@ -64,7 +77,7 @@
         letter-spacing: 0.4px;
         text-align: center;
     }
-    tbody tr:nth-child(even) td {
+    table.data-table tbody tr:nth-child(even) td {
         background: #f8fafc;
     }
     .ktp-img {
@@ -129,16 +142,31 @@
 @endif
 
 <div class="header-box">
-    <div class="header-top">
-        <div>
-            <h1>{{ $title }}</h1>
-            <p class="meta">Dicetak pada: {{ $generated }}</p>
-        </div>
-        <div class="summary-pill">Total Data: {{ count($items) }} Warga</div>
-    </div>
+    <table class="header-table">
+        <tr>
+            <td style="width: 170px;" class="brand-row">
+                @if (!empty($logos['hanura']))
+                    <img src="{{ $logos['hanura'] }}" alt="Logo Hanura">
+                @endif
+                @if (!empty($logos['gph']))
+                    <img src="{{ $logos['gph'] }}" alt="Logo GPH" class="brand-circle">
+                @endif
+                @if (!empty($logos['gpn']))
+                    <img src="{{ $logos['gpn'] }}" alt="Logo GPN" class="brand-circle">
+                @endif
+            </td>
+            <td>
+                <h1>{{ $title }}</h1>
+                <p class="meta">Gerai Pangan Nurani · Dicetak pada: {{ $generated }}</p>
+            </td>
+            <td style="width: 165px; text-align: right;">
+                <span class="summary-pill">Total Data: {{ count($items) }} Warga</span>
+            </td>
+        </tr>
+    </table>
 </div>
 
-<table>
+<table class="data-table">
     <thead>
         <tr>
             <th style="width: 36px;">No</th>

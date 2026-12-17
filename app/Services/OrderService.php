@@ -53,8 +53,7 @@ class OrderService
             if ($qty < 1) {
                 throw new \DomainException("Jumlah untuk {$p->name} tidak valid.");
             }
-            // PAC: stok dipenuhi gudang stokis -> tidak dibatasi stok toko
-            if ($channel !== 'pac' && $qty > $p->stock) {
+            if ($qty > $p->stock) {
                 throw new \DomainException("Stok {$p->name} tidak mencukupi (tersisa {$p->stock} {$p->unit}).");
             }
 
@@ -155,8 +154,8 @@ class OrderService
     }
 
     /**
-     * Menandai pesanan LUNAS: kurangi stok toko untuk online/POS, buat transaksi,
-     * simpan pembayaran, terbitkan invoice. Idempotent (aman dipanggil berulang).
+     * Menandai pesanan LUNAS: kurangi stok utama untuk online/POS/PAC (sebagai hak milik PAC),
+     * buat transaksi, simpan pembayaran, terbitkan invoice. Idempotent.
      */
     public function markPaid(Order $order, string $provider, ?string $providerRef = null, array $raw = [], array $extra = []): Order
     {
@@ -168,10 +167,10 @@ class OrderService
 
             $notes = [];
             $now = now();
-            $deductsCentral = !in_array($o->channel, ['pac', 'program'], true);
+            $deductsCentral = $o->channel !== 'program';
 
-            if ($deductsCentral) {
-                $ids = $o->items->pluck('product_id')->unique()->sort()->values()->all();
+            if ($deductsCentral && !$o->stock_deducted_at) {
+                $ids = $o->items->pluck('product_id')->filter()->unique()->sort()->values()->all();
                 $products = Product::withTrashed()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
                 foreach ($o->items as $item) {
                     $p = $products[$item->product_id] ?? null;
@@ -188,10 +187,14 @@ class OrderService
                             -$deduct,
                             match ($o->channel) {
                                 'pos'     => 'sale_pos',
+                                'pac'     => 'sale_pac',
                                 'program' => 'sale_program',
                                 default   => 'sale_online',
                             },
-                            'Pesanan ' . $o->order_number,
+                            match ($o->channel) {
+                                'pac'   => 'Reservasi borongan PAC ' . $o->order_number,
+                                default => 'Pesanan ' . $o->order_number,
+                            },
                             'order',
                             $o->id,
                             $o->cashier_id
@@ -336,7 +339,7 @@ class OrderService
                     }
                     $o->stock_deducted_at = null;
                 } elseif ($o->stock_deducted_at) {
-                    $ids = $o->items->pluck('product_id')->unique()->sort()->values()->all();
+                    $ids = $o->items->pluck('product_id')->filter()->unique()->sort()->values()->all();
                     $products = Product::withTrashed()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
                     foreach ($o->items as $item) {
                         if ($p = $products[$item->product_id] ?? null) {

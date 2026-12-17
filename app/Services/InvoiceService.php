@@ -12,7 +12,7 @@ use App\Support\SimplePdf;
  */
 class InvoiceService
 {
-    public function pdf(Order $order): string
+    public function pdf(Order $order, ?bool $withHanura = null): string
     {
         $order->loadMissing(['items', 'customer', 'paymentMethod', 'invoice', 'user.pacProfile.district', 'user.pacProfile.dapil', 'cashier']);
         $pdf = new SimplePdf();
@@ -23,7 +23,7 @@ class InvoiceService
         $R = $W - 40;
 
         $kind = $order->channel === 'pac' ? 'INVOICE BORONGAN PAC' : ($order->channel === 'pos' ? 'STRUK KASIR (POS)' : ($order->channel === 'program' ? 'PENJUALAN PROGRAM' : 'PEMBELIAN ONLINE'));
-        PdfBrand::header($pdf, 'INVOICE', $order->invoice_no, ($order->paid_at ?? $order->created_at)->format('d/m/Y H:i'), $kind);
+        PdfBrand::header($pdf, 'INVOICE', $order->invoice_no, ($order->paid_at ?? $order->created_at)->format('d/m/Y H:i'), $kind, $withHanura);
 
         $y = PdfBrand::HEADER_H + 14;
         $info = [
@@ -48,10 +48,17 @@ class InvoiceService
             $lines = [$p->pac_name, 'Koordinator: ' . $p->coordinator_name, 'Telp: ' . Fmt::localPhone($p->phone),
                 'Kec. ' . ($p->district?->name ?? '-') . ' / ' . ($p->dapil?->name ?? '-')];
         } else {
-            $lines = [$order->customer_name ?: 'Pelanggan (walk-in)'];
+            $lines = [$order->customer_name ?: ($order->customer?->name ?: 'Pelanggan (walk-in)')];
             if ($order->customer) {
-                $lines[] = 'NIK: ' . $order->customer->nik_masked;
-                $lines[] = 'Telp: ' . $order->customer->phone_masked;
+                if (!empty($order->customer->nik)) {
+                    $lines[] = 'NIK: ' . $order->customer->nik;
+                }
+                $custPhone = $order->customer->phone ?? $order->customer_phone;
+                if (!empty($custPhone)) {
+                    $lines[] = 'Telp: ' . Fmt::localPhone($custPhone);
+                }
+            } elseif (!empty($order->customer_phone)) {
+                $lines[] = 'Telp: ' . Fmt::localPhone($order->customer_phone);
             }
         }
         foreach ($lines as $l) {

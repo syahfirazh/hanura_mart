@@ -223,6 +223,7 @@ Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function
     Route::get('/pac/{user}', [Admin\PacController::class, 'show'])->name('pacs.show');
     Route::post('/pac/{user}/toggle', [Admin\PacController::class, 'toggle'])->name('pacs.toggle');
     Route::get('/data-warga', [Admin\WargaController::class, 'index'])->name('warga');
+    Route::post('/data-warga', [Admin\WargaController::class, 'store'])->name('warga.store');
     Route::get('/data-warga/excel', [Admin\WargaController::class, 'exportExcel'])->name('warga.excel');
     Route::get('/data-warga/pdf', [Admin\WargaController::class, 'exportPdf'])->name('warga.pdf');
     Route::get('/data-warga/{warga}/ktp', [Admin\WargaController::class, 'ktp'])->name('warga.ktp');
@@ -261,6 +262,13 @@ Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function
 
     Route::get('/bukti/{proof}', [FileController::class, 'proof'])->name('proof');
     Route::get('/bukti-pembayaran/{payment}', [FileController::class, 'paymentProof'])->name('payment.proof');
+
+
+    Route::get('/whatsapp', [Admin\WhatsappController::class, 'index'])->name('whatsapp.index');
+    Route::post('/whatsapp/kontak', [Admin\WhatsappController::class, 'storeContact'])->name('whatsapp.contact.store');
+    Route::post('/whatsapp/pratinjau', [Admin\WhatsappController::class, 'preview'])->name('whatsapp.preview');
+    Route::post('/whatsapp/kirim', [Admin\WhatsappController::class, 'send'])->name('whatsapp.send');
+    Route::get('/whatsapp/{message}', [Admin\WhatsappController::class, 'show'])->name('whatsapp.show');
 });
 
 /*
@@ -321,4 +329,10 @@ Route::middleware('role:owner')->prefix('owner')->name('owner.')->group(function
     Route::get('/data-warga/excel', [OwnerController::class, 'wargaExcel'])->name('warga.excel');
     Route::get('/data-warga/pdf', [OwnerController::class, 'wargaPdf'])->name('warga.pdf');
     Route::get('/data-warga/{warga}/ktp', [OwnerController::class, 'wargaKtp'])->name('warga.ktp');
+
+    Route::get('/whatsapp', [Admin\WhatsappController::class, 'index'])->name('whatsapp.index');
+    Route::post('/whatsapp/kontak', [Admin\WhatsappController::class, 'storeContact'])->name('whatsapp.contact.store');
+    Route::post('/whatsapp/pratinjau', [Admin\WhatsappController::class, 'preview'])->name('whatsapp.preview');
+    Route::post('/whatsapp/kirim', [Admin\WhatsappController::class, 'send'])->name('whatsapp.send');
+    Route::get('/whatsapp/{message}', [Admin\WhatsappController::class, 'show'])->name('whatsapp.show');
 });

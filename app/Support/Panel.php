@@ -3,8 +3,8 @@
 namespace App\Support;
 
 /**
-- Konfigurasi panel per role: judul, warna, dan menu sidebar.
-- Setiap role memiliki menu & tampilan sendiri (tidak ada menu yang dipakai bersama).
+ * Konfigurasi panel per role: judul, warna, dan menu sidebar.
+ * Setiap role memiliki menu & tampilan sendiri (tidak ada menu yang dipakai bersama).
  */
 class Panel
 {
@@ -59,6 +59,7 @@ class Panel
                     ['Performa', route('owner.performance'), 'owner.performance', 'fa-gauge-simple-high'],
                     ['Transaksi', route('owner.transactions'), 'owner.transactions*', 'fa-receipt'],
                     ['Data Warga', route('owner.warga'), 'owner.warga*', 'fa-address-book'],
+                    ['WhatsApp', route('owner.whatsapp.index'), 'owner.whatsapp.*', 'fa-brands fa-whatsapp'],
                     ['Laporan', route('owner.reports'), 'owner.reports*', 'fa-file-lines'],
                     ['Aktivitas', route('owner.activity'), 'owner.activity', 'fa-clock-rotate-left'],
                 ],

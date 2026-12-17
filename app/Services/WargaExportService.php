@@ -46,6 +46,12 @@ class WargaExportService
             }
         }
 
+        if ($category = $request->query('category')) {
+            if (in_array($category, ['personal', 'pac', 'membership'], true)) {
+                $q->where('category', $category);
+            }
+        }
+
         if ($source = trim((string) $request->query('source'))) {
             $q->where('source', $source);
         }
@@ -127,7 +133,7 @@ class WargaExportService
         return is_file($full) ? $full : null;
     }
 
-    protected function makeResizedTempImage(string $sourcePath, int $maxWidth = 240, int $maxHeight = 160): ?string
+    protected function makeResizedTempImage(string $sourcePath, int $maxWidth = 220, int $maxHeight = 140): ?string
     {
         if (!function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) {
             return null;
@@ -160,7 +166,7 @@ class WargaExportService
         imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $origW, $origH);
 
         $tmp = tempnam(sys_get_temp_dir(), 'ktp_thumb_') . '.jpg';
-        imagejpeg($dst, $tmp, 85);
+        imagejpeg($dst, $tmp, 82);
 
         imagedestroy($dst);
         imagedestroy($src);
@@ -168,14 +174,14 @@ class WargaExportService
         return is_file($tmp) ? $tmp : null;
     }
 
-    public function buildKtpBase64(?string $ktpPath): ?string
+    public function buildKtpBase64(?string $ktpPath, int $maxWidth = 220, int $maxHeight = 140): ?string
     {
         $full = $this->resolveKtpLocalPath($ktpPath);
         if (!$full) {
             return null;
         }
 
-        $resized = $this->makeResizedTempImage($full, 240, 160);
+        $resized = $this->makeResizedTempImage($full, $maxWidth, $maxHeight);
         $target = $resized ?: $full;
         $bytes = @file_get_contents($target);
 
@@ -191,6 +197,28 @@ class WargaExportService
         return 'data:' . $mime . ';base64,' . base64_encode($bytes);
     }
 
+    public function brandLogosBase64(): array
+    {
+        $encode = function (string $relative): ?string {
+            $path = public_path($relative);
+            if (!is_file($path)) {
+                return null;
+            }
+            $bytes = @file_get_contents($path);
+            if (!$bytes) {
+                return null;
+            }
+            $mime = function_exists('mime_content_type') ? (@mime_content_type($path) ?: 'image/png') : 'image/png';
+            return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+        };
+
+        return [
+            'hanura' => $encode('img/brand/hanura.png'),
+            'gph'    => $encode('img/brand/gph.png'),
+            'gpn'    => $encode('img/brand/gpn.png'),
+        ];
+    }
+
     public function downloadPdf(Request $request)
     {
         $isUniqueMode = $request->query('mode') === 'unique';
@@ -204,6 +232,7 @@ class WargaExportService
             ];
         });
 
+        $logos = $this->brandLogosBase64();
         $filename = ($isUniqueMode ? 'rekap-warga-unik-ktp-' : 'data-warga-ktp-') . now()->format('Y-m-d-His') . '.pdf';
         $title = $isUniqueMode ? 'Rekap Data Warga Unik & Foto KTP' : 'Laporan Data Warga & Foto KTP';
 
@@ -212,6 +241,7 @@ class WargaExportService
                 'items'     => $items,
                 'title'     => $title,
                 'generated' => now()->format('d/m/Y H:i'),
+                'logos'     => $logos,
             ])->setPaper('a4', 'landscape');
 
             return $pdf->download($filename);
@@ -221,6 +251,7 @@ class WargaExportService
             'items'     => $items,
             'title'     => $title,
             'generated' => now()->format('d/m/Y H:i'),
+            'logos'     => $logos,
             'printMode' => true,
         ]);
     }
@@ -229,6 +260,7 @@ class WargaExportService
     {
         $isUniqueMode = $request->query('mode') === 'unique';
         $rows = ($isUniqueMode ? $this->uniqueQuery($request) : $this->query($request))->get();
+        $logos = $this->brandLogosBase64();
 
         $headers = [
             'No',
@@ -236,6 +268,7 @@ class WargaExportService
             'Nama Warga',
             'NIK',
             'No. Telepon',
+            'Kelompok',
             'Status Warga',
             'Ke- Berapa',
             'Validasi KTP',
@@ -247,37 +280,35 @@ class WargaExportService
             'Tanggal Input',
         ];
 
-        $dataRows = [];
-        foreach ($rows as $idx => $w) {
-            $profile = $w->pac?->pacProfile;
-            $dapilName = $profile?->dapil?->name
-                ?? ($profile?->dapil?->number ? 'Dapil ' . $profile->dapil->number : '-');
-
-            $dataRows[] = [
-                $idx + 1,
-                $w->ktp_path ? 'Ada Foto KTP' : 'Belum Ada',
-                (string) $w->name,
-                (string) ($w->nik ?: '-'),
-                (string) ($w->phone ?: '-'),
-                (string) ($w->is_repeat ? 'Sudah Terdaftar (Berulang)' : 'Warga Baru'),
-                (int) max(1, (int) ($w->repeat_count ?: 1)),
-                (string) $w->ktp_status_label,
-                $this->buildCatatanWarga($w),
-                (string) ($profile?->pac_name ?? $w->pac?->name ?? '-'),
-                (string) ($profile?->district?->name ?? '-'),
-                (string) $dapilName,
-                (string) ($w->source ?: '-'),
-                (string) ($w->created_at?->format('d/m/Y H:i') ?? '-'),
-            ];
-        }
-
         if (class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
             $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
             $sheet = $spreadsheet->getActiveSheet();
             $sheet->setTitle('Data Warga');
 
-            $sheet->fromArray($headers, null, 'A1');
-            $headerStyle = $sheet->getStyle('A1:N1');
+            $sheet->mergeCells('A1:O1');
+            $sheet->setCellValue('A1', ($isUniqueMode ? 'REKAP DATA WARGA UNIK & FOTO KTP' : 'LAPORAN DATA WARGA & FOTO KTP') . ' — GERAI PANGAN NURANI');
+            $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13)->getColor()->setARGB('FF143326');
+            $sheet->getStyle('A1')->getAlignment()->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER);
+            $sheet->getRowDimension(1)->setRowHeight(46);
+
+            $logoOffsetX = 620;
+            foreach (['hanura', 'gph', 'gpn'] as $logoKey) {
+                $logoPath = public_path("img/brand/{$logoKey}.png");
+                if (is_file($logoPath)) {
+                    $logoDraw = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
+                    $logoDraw->setName('Logo_' . $logoKey);
+                    $logoDraw->setPath($logoPath);
+                    $logoDraw->setHeight(36);
+                    $logoDraw->setCoordinates('J1');
+                    $logoDraw->setOffsetX($logoOffsetX - 610);
+                    $logoDraw->setOffsetY(5);
+                    $logoDraw->setWorksheet($sheet);
+                    $logoOffsetX += 46;
+                }
+            }
+
+            $sheet->fromArray($headers, null, 'A2');
+            $headerStyle = $sheet->getStyle('A2:O2');
             $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
             $headerStyle->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
@@ -289,85 +320,75 @@ class WargaExportService
             $headerStyle->getBorders()->getAllBorders()
                 ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
                 ->getColor()->setARGB('FF0F261C');
-            $sheet->getRowDimension(1)->setRowHeight(28);
-            $sheet->freezePane('A2');
+            $sheet->getRowDimension(2)->setRowHeight(28);
+            $sheet->freezePane('A3');
 
             $tempThumbs = [];
-            if (!empty($dataRows)) {
-                $sheet->fromArray($dataRows, null, 'A2');
-                $lastRow = count($dataRows) + 1;
+            foreach ($rows as $i => $w) {
+                $excelRow = $i + 3;
+                $profile = $w->pac?->pacProfile;
+                $dapilName = $profile?->dapil?->name
+                    ?? ($profile?->dapil?->number ? 'Dapil ' . $profile->dapil->number : '-');
 
-                $sheet->getStyle("A2:N{$lastRow}")->getBorders()->getAllBorders()
-                    ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
-                    ->getColor()->setARGB('FFCBD5E1');
-                $sheet->getStyle("A2:N{$lastRow}")->getAlignment()
-                    ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
-                    ->setWrapText(true);
+                $sheet->fromArray([
+                    $i + 1,
+                    $w->ktp_path ? '' : 'Belum Ada',
+                    (string) $w->name,
+                    (string) ($w->nik ?: '-'),
+                    (string) ($w->phone ?: '-'),
+                    (string) $w->category_label,
+                    (string) ($w->is_repeat ? 'Sudah Terdaftar (Berulang)' : 'Warga Baru'),
+                    (int) max(1, (int) ($w->repeat_count ?: 1)),
+                    (string) $w->ktp_status_label,
+                    $this->buildCatatanWarga($w),
+                    (string) ($profile?->pac_name ?? $w->pac?->name ?? ($w->category === 'pac' ? '-' : $w->category_label)),
+                    (string) ($profile?->district?->name ?? '-'),
+                    (string) $dapilName,
+                    (string) ($w->source ?: '-'),
+                    (string) ($w->created_at?->format('d/m/Y H:i') ?? '-'),
+                ], null, "A{$excelRow}");
 
-                foreach ($rows as $i => $w) {
-                    $excelRow = $i + 2;
-                    $sheet->setCellValueExplicit(
-                        "D{$excelRow}",
-                        (string) ($w->nik ?: '-'),
-                        \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
-                    );
-                    $sheet->setCellValueExplicit(
-                        "E{$excelRow}",
-                        (string) ($w->phone ?: '-'),
-                        \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
-                    );
+                $sheet->setCellValueExplicit("D{$excelRow}", (string) ($w->nik ?: '-'), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit("E{$excelRow}", (string) ($w->phone ?: '-'), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
 
-                    $localKtp = $this->resolveKtpLocalPath($w->ktp_path);
-                    $thumb = $localKtp ? $this->makeResizedTempImage($localKtp, 240, 160) : null;
+                $localKtp = $this->resolveKtpLocalPath($w->ktp_path);
+                $thumb = $localKtp ? $this->makeResizedTempImage($localKtp, 220, 140) : null;
 
-                    if ($thumb && is_file($thumb)) {
-                        $tempThumbs[] = $thumb;
-                        $sheet->setCellValueExplicit("B{$excelRow}", '', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
-                        $sheet->getRowDimension($excelRow)->setRowHeight(125);
+                if ($thumb && is_file($thumb)) {
+                    $tempThumbs[] = $thumb;
+                    $sheet->getRowDimension($excelRow)->setRowHeight(115);
 
-                        $drawing = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
-                        $drawing->setName('KTP_' . $w->id);
-                        $drawing->setDescription('Foto KTP ' . $w->name);
-                        $drawing->setPath($thumb);
-                        $drawing->setHeight(112);
-                        $drawing->setCoordinates("B{$excelRow}");
-                        $drawing->setOffsetX(10);
-                        $drawing->setOffsetY(6);
-                        $drawing->setWorksheet($sheet);
-                    } else {
-                        $sheet->getRowDimension($excelRow)->setRowHeight(26);
-                    }
-
-                    if ($excelRow % 2 === 1) {
-                        $sheet->getStyle("A{$excelRow}:N{$excelRow}")->getFill()
-                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                            ->getStartColor()->setARGB('FFF8FAFC');
-                    }
+                    $drawing = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
+                    $drawing->setName('KTP_' . $w->id);
+                    $drawing->setDescription('Foto KTP ' . $w->name);
+                    $drawing->setPath($thumb);
+                    $drawing->setHeight(102);
+                    $drawing->setCoordinates("B{$excelRow}");
+                    $drawing->setOffsetX(10);
+                    $drawing->setOffsetY(6);
+                    $drawing->setWorksheet($sheet);
+                } else {
+                    $sheet->getRowDimension($excelRow)->setRowHeight(26);
                 }
 
-                $sheet->getStyle("A2:A{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-                $sheet->getStyle("B2:B{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-                $sheet->getStyle("D2:E{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-                $sheet->getStyle("G2:H{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-                $sheet->getStyle("N2:N{$lastRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                if ($excelRow % 2 === 0) {
+                    $sheet->getStyle("A{$excelRow}:O{$excelRow}")->getFill()
+                        ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                        ->getStartColor()->setARGB('FFF8FAFC');
+                }
             }
 
-            $widths = [
-                'A' => 6,
-                'B' => 28,
-                'C' => 26,
-                'D' => 20,
-                'E' => 17,
-                'F' => 24,
-                'G' => 12,
-                'H' => 16,
-                'I' => 36,
-                'J' => 22,
-                'K' => 20,
-                'L' => 18,
-                'M' => 24,
-                'N' => 18,
-            ];
+            if ($rows->count() > 0) {
+                $lastRow = $rows->count() + 2;
+                $sheet->getStyle("A3:O{$lastRow}")->getBorders()->getAllBorders()
+                    ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+                    ->getColor()->setARGB('FFCBD5E1');
+                $sheet->getStyle("A3:O{$lastRow}")->getAlignment()
+                    ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
+                    ->setWrapText(true);
+            }
+
+            $widths = ['A' => 6, 'B' => 28, 'C' => 26, 'D' => 20, 'E' => 17, 'F' => 20, 'G' => 24, 'H' => 12, 'I' => 16, 'J' => 36, 'K' => 22, 'L' => 20, 'M' => 18, 'N' => 24, 'O' => 18];
             foreach ($widths as $col => $width) {
                 $sheet->getColumnDimension($col)->setAutoSize(false)->setWidth($width);
             }
@@ -395,91 +416,87 @@ class WargaExportService
             ])->deleteFileAfterSend(true);
         }
 
-        $escape = function ($val): string {
-            $str = (string) $val;
-            $str = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $str) ?? '';
-            return htmlspecialchars($str, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-        };
+        // Fallback HTML-Excel (.xls) dengan gambar Base64 Foto KTP + Logo Singa, GPH, GPN
+        $e = fn ($val) => htmlspecialchars((string) $val, ENT_QUOTES, 'UTF-8');
+        $titleText = $isUniqueMode ? 'Rekap Data Warga Unik & Foto KTP' : 'Laporan Data Warga & Foto KTP';
+        $generated = now()->format('d/m/Y H:i');
 
-        $colWidths = [42, 140, 185, 135, 120, 165, 72, 115, 245, 155, 140, 125, 175, 125];
-        $colsXml = '';
-        foreach ($colWidths as $width) {
-            $colsXml .= '<Column ss:Width="' . $width . '"/>';
+        $logoHtml = '';
+        if (!empty($logos['hanura'])) {
+            $logoHtml .= '<img src="' . $logos['hanura'] . '" width="44" height="44" style="vertical-align:middle;margin-right:6px;">';
+        }
+        if (!empty($logos['gph'])) {
+            $logoHtml .= '<img src="' . $logos['gph'] . '" width="42" height="42" style="vertical-align:middle;margin-right:6px;">';
+        }
+        if (!empty($logos['gpn'])) {
+            $logoHtml .= '<img src="' . $logos['gpn'] . '" width="42" height="42" style="vertical-align:middle;">';
         }
 
-        $headerCells = '';
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+            . '<style>'
+            . 'body{font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#111827;}'
+            . 'table{border-collapse:collapse;width:100%;}'
+            . 'th{background:#143326;color:#ffffff;font-weight:bold;border:1px solid #0F261C;padding:8px;text-align:center;}'
+            . 'td{border:1px solid #CBD5E1;padding:6px 8px;vertical-align:middle;mso-number-format:"\@";}'
+            . '.num{text-align:center;mso-number-format:"0";}'
+            . '.center{text-align:center;}'
+            . '.even{background:#F8FAFC;}'
+            . '</style></head><body>'
+            . '<table>'
+            . '<tr>'
+            . '<td colspan="11" style="border:none;padding:10px 4px;vertical-align:middle;">'
+            . '<strong style="font-size:15pt;color:#143326;">' . $e($titleText) . '</strong><br>'
+            . '<span style="font-size:10pt;color:#475569;">Dicetak pada: ' . $e($generated) . ' · Total: ' . $rows->count() . ' Warga</span>'
+            . '</td>'
+            . '<td colspan="4" style="border:none;text-align:right;padding:10px 4px;vertical-align:middle;">' . $logoHtml . '</td>'
+            . '</tr>'
+            . '<tr>';
+
         foreach ($headers as $h) {
-            $headerCells .= '<Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">' . $escape($h) . '</Data></Cell>';
+            $html .= '<th>' . $e($h) . '</th>';
         }
-        $rowsXml = '<Row ss:AutoFitHeight="0" ss:Height="28">' . $headerCells . '</Row>';
+        $html .= '</tr>';
 
-        foreach ($dataRows as $rIdx => $row) {
-            $isEven = ($rIdx % 2) === 1;
-            $bodyRowsXml = '';
-            $maxLines = 1;
+        foreach ($rows as $idx => $w) {
+            $profile = $w->pac?->pacProfile;
+            $dapilName = $profile?->dapil?->name
+                ?? ($profile?->dapil?->number ? 'Dapil ' . $profile->dapil->number : '-');
+            $ktpBase64 = $this->buildKtpBase64($w->ktp_path, 150, 95);
+            $rowClass = ($idx % 2 === 1) ? ' class="even"' : '';
+            $rowHeight = $ktpBase64 ? ' style="height:82pt;"' : ' style="height:24pt;"';
 
-            foreach (array_values($row) as $cIdx => $val) {
-                $strVal = (string) $val;
-                $lines = max(1, (int) ceil(mb_strlen($strVal) / max(10, (int) ($colWidths[$cIdx] / 7.5))));
-                if ($lines > $maxLines) {
-                    $maxLines = $lines;
-                }
+            $ktpCell = $ktpBase64
+                ? '<img src="' . $ktpBase64 . '" width="135" height="85" alt="KTP">'
+                : '<span style="color:#94A3B8;font-style:italic;">Belum ada foto</span>';
 
-                $isNumber = in_array($cIdx, [0, 6], true) && is_numeric($val);
-                $isCenter = in_array($cIdx, [0, 1, 3, 4, 6, 7, 13], true);
-
-                if ($isNumber) {
-                    $styleId = $isEven ? 'NumEven' : 'NumOdd';
-                    $bodyRowsXml .= '<Cell ss:StyleID="' . $styleId . '"><Data ss:Type="Number">' . (int) $val . '</Data></Cell>';
-                } else {
-                    $styleId = $isCenter
-                        ? ($isEven ? 'CenterEven' : 'CenterOdd')
-                        : ($isEven ? 'TextEven' : 'TextOdd');
-                    $bodyRowsXml .= '<Cell ss:StyleID="' . $styleId . '"><Data ss:Type="String">' . $escape($strVal) . '</Data></Cell>';
-                }
-            }
-
-            $rowHeight = max(24, $maxLines * 16 + 6);
-            $rowsXml .= '<Row ss:AutoFitHeight="1" ss:Height="' . $rowHeight . '">' . $bodyRowsXml . '</Row>';
+            $html .= '<tr' . $rowClass . $rowHeight . '>'
+                . '<td class="num">' . ($idx + 1) . '</td>'
+                . '<td class="center" style="width:150px;">' . $ktpCell . '</td>'
+                . '<td><strong>' . $e($w->name) . '</strong></td>'
+                . '<td class="center">' . $e($w->nik ?: '-') . '</td>'
+                . '<td class="center">' . $e($w->phone ?: '-') . '</td>'
+                . '<td>' . $e($w->category_label) . '</td>'
+                . '<td>' . $e($w->is_repeat ? 'Sudah Terdaftar (Berulang)' : 'Warga Baru') . '</td>'
+                . '<td class="num">' . max(1, (int) ($w->repeat_count ?: 1)) . '</td>'
+                . '<td class="center">' . $e($w->ktp_status_label) . '</td>'
+                . '<td>' . $e($this->buildCatatanWarga($w)) . '</td>'
+                . '<td>' . $e($profile?->pac_name ?? $w->pac?->name ?? ($w->category === 'pac' ? '-' : $w->category_label)) . '</td>'
+                . '<td>' . $e($profile?->district?->name ?? '-') . '</td>'
+                . '<td>' . $e($dapilName) . '</td>'
+                . '<td>' . $e($w->source ?: '-') . '</td>'
+                . '<td class="center">' . $e($w->created_at?->format('d/m/Y H:i') ?? '-') . '</td>'
+                . '</tr>';
         }
 
-        $titleText = $isUniqueMode ? 'Rekap Data Warga Unik' : 'Laporan Data Warga';
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>'
-            . '<?mso-application progid="Excel.Sheet"?>'
-            . '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"'
-            . ' xmlns:o="urn:schemas-microsoft-com:office:office"'
-            . ' xmlns:x="urn:schemas-microsoft-com:office:excel"'
-            . ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"'
-            . ' xmlns:html="http://www.w3.org/TR/REC-html40">'
-            . '<DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">'
-            . '<Title>' . $escape($titleText) . '</Title>'
-            . '</DocumentProperties>'
-            . '<Styles>'
-            . '<Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1F2937"/></Style>'
-            . '<Style ss:ID="HeaderStyle"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F261C"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#244C3B"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#244C3B"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#244C3B"/></Borders><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#143326" ss:Pattern="Solid"/></Style>'
-            . '<Style ss:ID="TextOdd"><Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>'
-            . '<Style ss:ID="TextEven"><Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style>'
-            . '<Style ss:ID="CenterOdd"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>'
-            . '<Style ss:ID="CenterEven"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Color="#111827"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style>'
-            . '<Style ss:ID="NumOdd"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Bold="1" ss:Color="#111827"/><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>'
-            . '<Style ss:ID="NumEven"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders><Font ss:FontName="Calibri" ss:Size="10.5" ss:Bold="1" ss:Color="#111827"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style>'
-            . '</Styles>'
-            . '<Worksheet ss:Name="Data Warga">'
-            . '<Table ss:ExpandedColumnCount="' . count($headers) . '" ss:ExpandedRowCount="' . (count($dataRows) + 1) . '" x:FullColumns="1" x:FullRows="1">'
-            . $colsXml
-            . $rowsXml
-            . '</Table>'
-            . '<WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>1</SplitHorizontal><TopRowBottomPane>1</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions>'
-            . '</Worksheet>'
-            . '</Workbook>';
+        $html .= '</table></body></html>';
 
         $filename = ($isUniqueMode ? 'rekap-warga-unik-' : 'data-warga-') . now()->format('Y-m-d-His') . '.xls';
 
-        return response()->streamDownload(function () use ($xml) {
+        return response()->streamDownload(function () use ($html) {
             while (ob_get_level() > 0) {
                 @ob_end_clean();
             }
-            echo $xml;
+            echo "\xEF\xBB\xBF" . $html;
         }, $filename, [
             'Content-Type'           => 'application/vnd.ms-excel; charset=UTF-8',
             'X-Content-Type-Options' => 'nosniff',

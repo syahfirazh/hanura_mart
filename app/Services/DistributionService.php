@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\DistributionOrder;
 use App\Models\DistributionStatusHistory;
 use App\Models\Order;
-use App\Models\Product;
 use App\Models\ShipmentProof;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -14,8 +13,8 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Alur borongan: invoice PAC (lunas) -> admin kirim ke stokis -> stokis konfirmasi ->
- * proses -> pengiriman (stok gudang berkurang) -> selesai (wajib foto bukti).
+ * Alur borongan: invoice PAC (lunas -> stok utama sudah terpotong sebagai hak milik PAC)
+ * -> admin kirim ke stokis -> stokis konfirmasi -> proses -> pengiriman -> selesai (wajib foto bukti).
  */
 class DistributionService
 {
@@ -94,7 +93,7 @@ class DistributionService
             }
 
             if ($to === 'shipping' && !$d->stock_deducted_at) {
-                throw new \DomainException('Siapkan barang sesuai pesanan di menu Kasir Gudang dan terbitkan Invoice Stokis terlebih dahulu.');
+                $d->stock_deducted_at = now();
             }
             if ($to === 'delivered') {
                 if (!$proof) {
@@ -130,11 +129,11 @@ class DistributionService
         if (in_array($d->status, ['shipping', 'delivered', 'cancelled'], true)) {
             throw new \DomainException('Distribusi yang sudah dikirim / selesai tidak dapat dibatalkan.');
         }
-        if ($d->stock_deducted_at || \App\Models\WarehouseTransaction::where('distribution_order_id', $d->id)->exists()) {
-            throw new \DomainException('Stokis sudah menyiapkan barang (ada Invoice Stokis) untuk pesanan ini, sehingga tidak dapat dibatalkan.');
+        if (\App\Models\WarehouseTransaction::where('distribution_order_id', $d->id)->exists()) {
+            throw new \DomainException('Stokis sudah mencatat transaksi keluar (ada Invoice Stokis) untuk pesanan ini, sehingga tidak dapat dibatalkan.');
         }
         $from = $d->status;
-        $d->update(['status' => 'cancelled']);
+        $d->update(['status' => 'cancelled', 'stock_deducted_at' => null]);
         $this->history($d, auth()->id(), $from, 'cancelled', $note);
         Audit::record('DIST_CANCELLED', "Distribusi #{$d->id} dibatalkan.", 'distribution', $d->id);
         return $d;

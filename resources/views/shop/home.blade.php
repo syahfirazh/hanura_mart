@@ -26,14 +26,66 @@
                 <div><p class="font-num font-bold text-3xl text-white">QRIS</p><p class="text-xs text-sage font-semibold">Bayar instan</p></div>
             </div>
         </div>
-        <div class="order-1 lg:order-2 relative reveal flex justify-center px-6">
-            <div class="absolute inset-10 bg-gold/25 rounded-full blur-3xl"></div>
-            <img src="{{ asset('img/brand/hanura.png') }}" alt="Logo Gerai Pangan Nurani" class="relative w-64 md:w-80 float-y drop-shadow-2xl">
-            <div class="absolute -left-2 md:-left-8 bottom-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-2s">
-                <img src="{{ asset('img/brand/gph.png') }}" class="w-12 h-12 rounded-full" alt="GPH"><span class="text-[11px] font-extrabold text-forest leading-tight">GPH<br><span class="text-slate-400 font-semibold">Gerai Pangan Hemat</span></span>
-            </div>
-            <div class="absolute -right-4 md:-right-20 top-1 bg-white rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-4s; margin-right: 0.50cm;">
-                <img src="{{ asset('img/brand/gpn.png') }}" class="w-12 h-12 rounded-full" alt="GPN"><span class="text-[11px] font-extrabold text-forest leading-tight">GPN<br><span class="text-slate-400 font-semibold">Gerai Pangan Nurani</span></span>
+
+        {{-- EMBLEM GPH & GPN GARIS KETEMU GARIS (TANPA SALING MENUTUPI & TANPA SINGA) --}}
+        <div class="order-1 lg:order-2 relative reveal flex items-center justify-center py-4 lg:py-0">
+            <div class="absolute w-80 h-80 sm:w-96 sm:h-96 bg-gold/25 rounded-full blur-[110px] pointer-events-none"></div>
+            <div class="absolute w-72 h-72 bg-lime/15 rounded-full blur-[90px] translate-x-12 translate-y-12 pointer-events-none"></div>
+
+            <div class="relative w-full max-w-lg min-h-[340px] sm:min-h-[390px] flex items-center justify-center">
+                <div class="absolute w-72 h-72 sm:w-84 sm:h-84 rounded-full border border-white/10 pointer-events-none"></div>
+                <div class="absolute w-96 h-96 rounded-full border border-dashed border-gold/20 hidden sm:block pointer-events-none"></div>
+
+                {{-- Dua Lingkaran Berdampingan Rapat: Garis Ketemu Garis, Tidak Menutupi --}}
+                <div class="relative flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-2">
+                    {{-- GPH (Sedikit Lebih Tinggi) --}}
+                    <div class="relative z-10 sm:-translate-y-7 flex flex-col items-center float-y" style="animation-delay:-1s">
+                        <div class="w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-white p-1.5 ring-4 ring-white/40 shadow-2xl">
+                            <img src="{{ asset('img/brand/gph.png') }}" class="w-full h-full rounded-full object-cover" alt="GPH">
+                        </div>
+                    </div>
+
+                    {{-- GPN (Sedikit Lebih Rendah, Tepi Ring Bertemu Ring GPH) --}}
+                    <div class="relative z-10 sm:translate-y-7 flex flex-col items-center float-y" style="animation-delay:-3s">
+                        <div class="w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-white p-1.5 ring-4 ring-gold/60 shadow-2xl">
+                            <img src="{{ asset('img/brand/gpn.png') }}" class="w-full h-full rounded-full object-cover" alt="GPN">
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Floating Pill Kanan Atas: GPN --}}
+                <div class="absolute right-0 sm:right-2 top-2 sm:top-4 z-30 bg-white/95 backdrop-blur rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-2s">
+                    <span class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 flex items-center justify-center text-sm">
+                        <i class="fa-solid fa-wheat-awn"></i>
+                    </span>
+                    <div class="leading-tight">
+                        <p class="text-[11px] font-extrabold text-forest">GPN</p>
+                        <p class="text-[10px] font-semibold text-slate-500">Gerai Pangan Nurani</p>
+                    </div>
+                </div>
+
+                {{-- Floating Pill Kiri Bawah: GPH --}}
+                <div class="absolute left-0 sm:left-2 bottom-2 sm:bottom-4 z-30 bg-white/95 backdrop-blur rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center gap-2.5 float-y" style="animation-delay:-4s">
+                    <span class="w-8 h-8 rounded-xl bg-emerald-900/10 text-forest flex items-center justify-center text-sm">
+                        <i class="fa-solid fa-basket-shopping"></i>
+                    </span>
+                    <div class="leading-tight">
+                        <p class="text-[11px] font-extrabold text-forest">GPH</p>
+                        <p class="text-[10px] font-semibold text-slate-500">Gerai Pangan Hemat</p>
+                    </div>
+                </div>
+
+                {{-- Floating Pill Kiri Atas: Harga Bersahabat --}}
+                <div class="hidden sm:flex absolute left-4 top-8 z-30 bg-forest/85 border border-white/15 backdrop-blur text-white rounded-2xl px-3.5 py-2 shadow-xl items-center gap-2 float-y" style="animation-delay:-1.5s">
+                    <i class="fa-solid fa-tags text-gold text-xs"></i>
+                    <span class="text-[11px] font-bold tracking-wide">Harga Bersahabat</span>
+                </div>
+
+                {{-- Floating Pill Kanan Bawah: Eceran & Borongan --}}
+                <div class="hidden sm:flex absolute right-4 bottom-8 z-30 bg-forest/85 border border-white/15 backdrop-blur text-white rounded-2xl px-3.5 py-2 shadow-xl items-center gap-2 float-y" style="animation-delay:-3.5s">
+                    <i class="fa-solid fa-qrcode text-lime text-xs"></i>
+                    <span class="text-[11px] font-bold tracking-wide">Eceran &amp; Borongan</span>
+                </div>
             </div>
         </div>
     </div>
@@ -142,7 +194,10 @@
 {{-- KONTAK --}}
 <section class="max-w-7xl mx-auto px-6 pt-24">
     <div class="reveal rounded-[2.5rem] bg-gold p-8 md:p-12 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
-        <img src="{{ asset('img/brand/hanura.png') }}" alt="" class="absolute -right-6 -bottom-8 h-56 opacity-20 rotate-6">
+        <div class="hidden sm:flex items-center gap-3 opacity-25 pointer-events-none select-none">
+            <img src="{{ asset('img/brand/gph.png') }}" alt="" class="w-24 h-24 rounded-full object-cover">
+            <img src="{{ asset('img/brand/gpn.png') }}" alt="" class="w-24 h-24 rounded-full object-cover">
+        </div>
         <div class="relative"><h2 class="text-3xl font-extrabold text-forest">Ada pertanyaan? Hubungi kami.</h2>
             <p class="text-forest/80 mt-2 font-medium">{{ config('hanura.address') ?: 'Sukabumi, Jawa Barat' }} · {{ config('hanura.phone') }}</p></div>
         <a href="https://wa.me/{{ config('hanura.whatsapp') }}?text={{ rawurlencode('Halo Admin ' . config('hanura.name', 'Gerai Pangan Nurani') . ', permisi. Saya ingin bertanya mengenai informasi produk, harga, maupun layanan pemesanan di Gerai Pangan Nurani. Mohon bantuannya ya, terima kasih.') }}" target="_blank" rel="noopener" class="relative btn-press bg-forest text-white px-8 py-4 rounded-2xl font-extrabold"><i class="fa-brands fa-whatsapp mr-2"></i>Chat WhatsApp</a>

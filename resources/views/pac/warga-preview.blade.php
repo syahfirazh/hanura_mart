@@ -15,6 +15,7 @@
 <div class="bg-white rounded-[2rem] border border-forest/5 shadow-sm overflow-x-auto"><table class="w-full text-sm min-w-[980px]"><thead class="bg-cream text-[11px] uppercase tracking-wider text-slate-500"><tr><th class="p-3 text-left">#</th><th class="text-left">Nama</th><th class="text-left">NIK</th><th class="text-left">Telepon</th><th class="text-left">Foto KTP</th><th>Status</th><th></th></tr></thead><tbody class="divide-y divide-forest/5">
 @foreach ($rows as $r)
     @php($ktpExists = filled($r->ktp_path) && \Illuminate\Support\Facades\Storage::disk('local')->exists($r->ktp_path))
+    @php($ktpUrl = $ktpExists ? route('pac.warga.row.ktp', [$import, $r]) : null)
     <tr class="{{ $r->status === 'valid' ? '' : ($r->status === 'duplicate' ? 'bg-amber-50' : 'bg-red-50') }}">
     @if ($draft)
         <form id="rf{{ $r->id }}" method="POST" action="{{ route('pac.warga.row.update', [$import, $r]) }}" enctype="multipart/form-data">@csrf @method('PUT')</form>
@@ -23,23 +24,26 @@
         <td><input form="rf{{ $r->id }}" name="nik" value="{{ $r->nik }}" inputmode="numeric" maxlength="16" class="fm-input !py-2 text-xs font-num"></td>
         <td><input form="rf{{ $r->id }}" name="phone" value="{{ $r->phone }}" class="fm-input !py-2 text-xs font-num"></td>
         <td class="p-2">
-            <div class="flex flex-col gap-1.5 min-w-[180px]">
-                @if ($ktpExists)
-                    <a href="{{ route('pac.warga.row.ktp', [$import, $r]) }}" target="_blank" class="inline-flex items-center gap-2 text-[11px] font-bold text-forest hover:underline">
-                        <img src="{{ route('pac.warga.row.ktp', [$import, $r]) }}" alt="KTP {{ $r->name }}" class="h-10 w-16 object-cover rounded-lg border border-forest/15" onerror="this.style.display='none';">
-                        <span>Lihat KTP</span>
-                    </a>
-                @else
+            <div class="flex flex-col gap-1.5 min-w-[210px]">
+                @if (!$ktpExists)
                     <span class="text-[10px] font-bold text-red-600">Belum ada Foto KTP</span>
                 @endif
-                <input id="ktpRow{{ $r->id }}" form="rf{{ $r->id }}" type="file" name="ktp_photo" accept="image/jpeg,image/png,image/webp" class="sr-only ktp-file-input" data-label="ktpRowLabel{{ $r->id }}">
-                <div class="flex items-center gap-2">
-                    <label for="ktpRow{{ $r->id }}" class="btn-press cursor-pointer inline-flex items-center gap-1 rounded-lg bg-lime px-2.5 py-1.5 text-[11px] font-bold text-forest hover:bg-lime/80">
+                <input id="ktpRow{{ $r->id }}" form="rf{{ $r->id }}" type="file" name="ktp_photo" accept="image/jpeg,image/png,image/webp" class="sr-only ktp-file-input" data-preview="ktpRowPreview{{ $r->id }}" data-label="ktpRowLabel{{ $r->id }}">
+                <div class="flex items-center gap-2.5">
+                    <label for="ktpRow{{ $r->id }}" class="btn-press cursor-pointer inline-flex items-center gap-1 rounded-lg bg-lime px-2.5 py-1.5 text-[11px] font-bold text-forest hover:bg-lime/80 shrink-0">
                         <i class="fa-solid fa-id-card"></i>
                         <span>{{ $ktpExists ? 'Ganti KTP' : 'Pilih Foto KTP' }}</span>
                     </label>
-                    <span id="ktpRowLabel{{ $r->id }}" class="text-[10px] text-slate-500 truncate max-w-[110px]">Belum ada berkas dipilih</span>
+                    <img id="ktpRowPreview{{ $r->id }}"
+                         src="{{ $ktpUrl ?? '' }}"
+                         alt="Preview KTP {{ $r->name }}"
+                         title="Klik untuk memperbesar foto KTP"
+                         class="ktp-preview-img h-11 w-16 object-cover rounded-lg border border-forest/20 bg-slate-100 cursor-zoom-in shrink-0 {{ $ktpUrl ? '' : 'hidden' }}">
+                    <span id="ktpRowLabel{{ $r->id }}" class="text-[10px] text-slate-500 truncate max-w-[110px] {{ $ktpUrl ? 'hidden' : '' }}">Belum ada berkas dipilih</span>
                 </div>
+                @if ($ktpExists)
+                    <a href="{{ $ktpUrl }}" target="_blank" class="text-[10px] font-bold text-forest hover:underline w-fit">Buka ukuran penuh</a>
+                @endif
                 @if ($r->ktp_check_note)
                     <span class="text-[10px] text-slate-500">{{ $r->ktp_check_note }}</span>
                 @endif
@@ -55,8 +59,8 @@
         <td class="font-num">{{ $r->phone }}</td>
         <td class="p-2">
             @if ($ktpExists)
-                <a href="{{ route('pac.warga.row.ktp', [$import, $r]) }}" target="_blank" class="inline-flex items-center gap-2 text-[11px] font-bold text-forest hover:underline">
-                    <img src="{{ route('pac.warga.row.ktp', [$import, $r]) }}" alt="KTP {{ $r->name }}" class="h-10 w-16 object-cover rounded-lg border border-forest/15" onerror="this.style.display='none';">
+                <a href="{{ $ktpUrl }}" target="_blank" class="inline-flex items-center gap-2 text-[11px] font-bold text-forest hover:underline">
+                    <img src="{{ $ktpUrl }}" alt="KTP {{ $r->name }}" class="h-11 w-16 object-cover rounded-lg border border-forest/15" onerror="this.style.display='none';">
                     <span>Lihat KTP</span>
                 </a>
             @else
@@ -75,30 +79,113 @@
     <div><label class="fm-label">Telepon</label><input name="phone" class="fm-input font-num" required></div>
     <div>
         <label class="fm-label">Foto KTP (Wajib)</label>
-        <input id="ktpNewRow" type="file" name="ktp_photo" accept="image/jpeg,image/png,image/webp" required class="sr-only ktp-file-input" data-label="ktpNewRowLabel">
-        <div class="flex items-center gap-2 flex-wrap">
-            <label for="ktpNewRow" class="btn-press cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-lime px-3.5 py-2.5 text-xs font-bold text-forest hover:bg-lime/80">
+        <input id="ktpNewRow" type="file" name="ktp_photo" accept="image/jpeg,image/png,image/webp" required class="sr-only ktp-file-input" data-preview="ktpNewRowPreview" data-label="ktpNewRowLabel">
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <label for="ktpNewRow" class="btn-press cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-lime px-3.5 py-2.5 text-xs font-bold text-forest hover:bg-lime/80 shrink-0">
                 <i class="fa-solid fa-id-card"></i>
                 <span>Pilih Foto KTP</span>
             </label>
+            <img id="ktpNewRowPreview"
+                 src=""
+                 alt="Preview Foto KTP Baru"
+                 title="Klik untuk memperbesar foto KTP"
+                 class="ktp-preview-img h-11 w-16 object-cover rounded-lg border border-forest/20 bg-slate-100 cursor-zoom-in shrink-0 hidden">
             <span id="ktpNewRowLabel" class="text-[11px] text-slate-500 truncate max-w-[130px]">Belum ada berkas dipilih</span>
         </div>
     </div>
     <button class="btn-press bg-gold text-forest py-3 rounded-2xl font-bold">+ Tambah Baris</button></form>
 @endif
+
+<div id="ktpLightbox" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-4 shadow-xl border border-forest/10">
+        <div class="flex items-center justify-between mb-3">
+            <h4 id="ktpLightboxTitle" class="font-bold text-sm text-forest">Preview Foto KTP</h4>
+            <button type="button" id="ktpLightboxClose" class="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">Tutup</button>
+        </div>
+        <div class="bg-slate-50 rounded-xl p-2 border border-slate-200 text-center">
+            <img id="ktpLightboxImg" src="" alt="Preview Foto KTP" class="max-h-[70vh] mx-auto rounded-lg object-contain">
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const lightbox = document.getElementById('ktpLightbox');
+    const lightboxImg = document.getElementById('ktpLightboxImg');
+    const lightboxTitle = document.getElementById('ktpLightboxTitle');
+    const lightboxClose = document.getElementById('ktpLightboxClose');
+
+    function openLightbox(src, title) {
+        if (!lightbox || !lightboxImg || !src) return;
+        lightboxImg.src = src;
+        if (lightboxTitle) {
+            lightboxTitle.textContent = title || 'Preview Foto KTP';
+        }
+        lightbox.classList.remove('hidden');
+        lightbox.classList.add('flex');
+    }
+
+    function closeLightbox() {
+        if (!lightbox || !lightboxImg) return;
+        lightbox.classList.add('hidden');
+        lightbox.classList.remove('flex');
+        lightboxImg.src = '';
+    }
+
+    if (lightboxClose) {
+        lightboxClose.addEventListener('click', closeLightbox);
+    }
+    if (lightbox) {
+        lightbox.addEventListener('click', function (e) {
+            if (e.target === lightbox) {
+                closeLightbox();
+            }
+        });
+    }
+
+    document.querySelectorAll('.ktp-preview-img').forEach(function (img) {
+        img.addEventListener('click', function () {
+            if (img.src) {
+                openLightbox(img.src, img.getAttribute('alt') || 'Preview Foto KTP');
+            }
+        });
+    });
+
     document.querySelectorAll('.ktp-file-input').forEach(function (input) {
+        const previewId = input.getAttribute('data-preview');
         const labelId = input.getAttribute('data-label');
+        const preview = previewId ? document.getElementById(previewId) : null;
         const label = labelId ? document.getElementById(labelId) : null;
-        if (!label) return;
+
         input.addEventListener('change', function () {
-            label.textContent = input.files && input.files.length
-                ? input.files[0].name
-                : 'Belum ada berkas dipilih';
+            const file = input.files && input.files.length ? input.files[0] : null;
+            if (!file) {
+                if (label) {
+                    label.textContent = 'Belum ada berkas dipilih';
+                    label.classList.remove('hidden');
+                }
+                if (preview && !preview.dataset.hasSaved) {
+                    preview.classList.add('hidden');
+                    preview.removeAttribute('src');
+                }
+                return;
+            }
+
+            const objectUrl = URL.createObjectURL(file);
+            if (preview) {
+                if (preview.dataset.objectUrl) {
+                    URL.revokeObjectURL(preview.dataset.objectUrl);
+                }
+                preview.dataset.objectUrl = objectUrl;
+                preview.src = objectUrl;
+                preview.classList.remove('hidden');
+            }
+            if (label) {
+                label.textContent = file.name;
+                label.classList.add('hidden');
+            }
         });
     });
 });

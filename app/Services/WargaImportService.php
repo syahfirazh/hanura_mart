@@ -394,6 +394,6 @@ class WargaImportService
             $sheetRows[] = [$i, '', '', ''];
         }
 
-        return SimpleXlsx::build('Daftar Warga', $sheetRows, [0, 2, 3]);
+        return SimpleXlsx::build('Daftar Warga', $sheetRows, [0, 2]);
     }
 }

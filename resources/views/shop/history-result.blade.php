@@ -1,10 +1,22 @@
 @extends('layouts.shop')
 @section('title', 'Riwayat Pembelian | ' . config('hanura.name'))
 @section('content')
+@php
+    $fullNik = $customer->nik ?? '';
+    $fullPhone = $customer->phone ? \App\Support\Fmt::localPhone($customer->phone) : '-';
+@endphp
 <section class="max-w-4xl mx-auto px-6 pt-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 class="text-3xl font-extrabold">Riwayat Pembelian</h1>
-            <p class="text-sm text-slate-500 mt-1">{{ $customer->name }} · NIK <span class="font-num">{{ $customer->nik_masked }}</span> · Telp <span class="font-num">{{ $customer->phone_masked }}</span></p></div>
+        <div>
+            <h1 class="text-3xl font-extrabold">Riwayat Pembelian</h1>
+            <p class="text-sm text-slate-500 mt-1">
+                {{ $customer->name }}
+                @if ($fullNik !== '')
+                    · NIK <span class="font-num font-semibold text-forest">{{ $fullNik }}</span>
+                @endif
+                · Telp <span class="font-num font-semibold text-forest">{{ $fullPhone }}</span>
+            </p>
+        </div>
         <form method="POST" action="{{ route('history.logout') }}">@csrf<button class="btn-press border border-forest/20 px-5 py-2.5 rounded-xl text-sm font-bold"><i class="fa-solid fa-lock mr-1"></i>Tutup Riwayat</button></form>
     </div>
     <div class="mt-8 space-y-4">

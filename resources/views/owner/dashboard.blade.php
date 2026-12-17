@@ -4,6 +4,45 @@
 @section('subheading', 'Monitoring penjualan & performa operasional. Hanya-lihat; tidak memuat modal/laba.')
 @section('actions')<a href="{{ route('owner.reports') }}" class="btn-press bg-gold text-[#1c170c] px-5 py-3 rounded-2xl text-sm font-extrabold"><i class="fa-solid fa-file-lines mr-2"></i>Laporan</a>@endsection
 @section('content')
+@if (!empty($dapils) || !empty($districts) || !empty($pacs))
+<form id="ownerDashFilterForm" method="GET" action="{{ url()->current() }}" class="bg-white rounded-[2rem] p-4 border border-gold/20 shadow-sm grid md:grid-cols-12 gap-3 mb-5 items-center">
+    @if (!empty($pacs))
+        <select name="pac_id" id="dashPacSel" class="fm-input md:col-span-4">
+            <option value="">Semua PAC</option>
+            @foreach ($pacs as $u)
+                <option
+                    value="{{ $u->id }}"
+                    data-dapil-id="{{ $u->pacProfile?->dapil_id ?? '' }}"
+                    data-district-id="{{ $u->pacProfile?->district_id ?? '' }}"
+                    @selected(request('pac_id') == $u->id)
+                >
+                    {{ $u->pacProfile?->pac_name ?? $u->name }} ({{ $u->pacProfile?->dapil?->name ?? 'Tanpa Dapil' }})
+                </option>
+            @endforeach
+        </select>
+    @endif
+    @if (!empty($dapils))
+        <select name="dapil_id" id="dashDapilSel" class="fm-input md:col-span-3">
+            <option value="">Semua Dapil</option>
+            @foreach ($dapils as $d)
+                <option value="{{ $d->id }}" @selected(request('dapil_id') == $d->id)>{{ $d->name }}</option>
+            @endforeach
+        </select>
+    @endif
+    @if (!empty($districts))
+        <select name="district_id" id="dashDistrictSel" class="fm-input md:col-span-3">
+            <option value="">Semua Kecamatan</option>
+            @foreach ($districts as $k)
+                <option value="{{ $k->id }}" data-dapil-id="{{ $k->dapil_id ?? '' }}" @selected(request('district_id') == $k->id)>{{ $k->name }}</option>
+            @endforeach
+        </select>
+    @endif
+    <div class="md:col-span-2 flex justify-end">
+        <a href="{{ url()->current() }}" class="btn-press bg-cream text-slate-600 px-4 py-2.5 rounded-2xl text-xs font-bold">Reset</a>
+    </div>
+</form>
+@endif
+
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
     @foreach ([['Total Penjualan', \App\Support\Fmt::rp($stats['revenue']), 'fa-sack-dollar', 'bg-gradient-to-br from-[#1c170c] to-[#3a2f12] text-amber-50'], ['Total Transaksi', \App\Support\Fmt::num($stats['tx']), 'fa-receipt', 'bg-white'], ['Produk Terjual', \App\Support\Fmt::num($stats['items']), 'fa-box', 'bg-white'], ['Total Pelanggan', \App\Support\Fmt::num($stats['customers']), 'fa-users', 'bg-white'],
         ['Total PAC', $stats['pacs'], 'fa-people-group', 'bg-white'], ['Transaksi Online', $stats['online_tx'], 'fa-globe', 'bg-white'], ['Transaksi POS', $stats['pos_tx'], 'fa-cash-register', 'bg-white'], ['Transaksi Borongan', $stats['pac_tx'], 'fa-truck-ramp-box', 'bg-gold/20']] as $i => [$t, $v, $ic, $c])
@@ -46,9 +85,56 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 (function () {
+  const fForm = document.getElementById('ownerDashFilterForm');
+  const pacSel = document.getElementById('dashPacSel');
+  const dapilSel = document.getElementById('dashDapilSel');
+  const distSel = document.getElementById('dashDistrictSel');
+  if (fForm && dapilSel && distSel) {
+    const allDist = Array.from(distSel.options).slice(1).map(o => ({ value: o.value, text: o.text, dapilId: o.dataset.dapilId || '' }));
+    const go = () => typeof fForm.requestSubmit === 'function' ? fForm.requestSubmit() : fForm.submit();
+    const rebuild = (dId, pref) => {
+      const first = distSel.options[0];
+      distSel.innerHTML = '';
+      if (first) distSel.appendChild(first);
+      const list = dId ? allDist.filter(x => !x.dapilId || x.dapilId === String(dId)) : allDist;
+      list.forEach(x => {
+        const op = document.createElement('option');
+        op.value = x.value; op.text = x.text; op.dataset.dapilId = x.dapilId;
+        if (pref && String(pref) === String(x.value)) op.selected = true;
+        distSel.appendChild(op);
+      });
+      if (!list.some(x => x.value === distSel.value)) distSel.value = '';
+    };
+    if (pacSel) {
+      pacSel.addEventListener('change', () => {
+        const op = pacSel.options[pacSel.selectedIndex];
+        const pD = op ? (op.dataset.dapilId || '') : '';
+        const pK = op ? (op.dataset.districtId || '') : '';
+        if (pD) { dapilSel.value = pD; rebuild(pD, pK); } else { rebuild(dapilSel.value, pK || distSel.value); }
+        if (pK) distSel.value = pK;
+        go();
+      });
+    }
+    dapilSel.addEventListener('change', () => { rebuild(dapilSel.value, distSel.value); go(); });
+    distSel.addEventListener('change', () => {
+      const op = distSel.options[distSel.selectedIndex];
+      const pD = op ? (op.dataset.dapilId || '') : '';
+      if (pD && dapilSel.value !== pD) { dapilSel.value = pD; rebuild(dapilSel.value, distSel.value); }
+      go();
+    });
+    if (dapilSel.value) rebuild(dapilSel.value, distSel.value);
+  }
+
   let chart, period = 'monthly';
   async function load() {
-    const d = await HN.api(@json(route('owner.api.sales')) + '?period=' + period + '&channel=' + document.getElementById('chCh').value);
+    const params = new URLSearchParams({
+      period,
+      channel: document.getElementById('chCh').value,
+      dapil_id: dapilSel?.value || '',
+      district_id: distSel?.value || '',
+      pac_id: pacSel?.value || '',
+    });
+    const d = await HN.api(@json(route('owner.api.sales')) + '?' + params.toString());
     if (chart) chart.destroy();
     chart = new Chart(document.getElementById('salesChart'), { type: 'line', data: { labels: d.labels, datasets: [{ label: 'Penjualan (Rp)', data: d.revenue, borderColor: '#F5A021', backgroundColor: 'rgba(245,160,33,.18)', fill: true, tension: .35, pointRadius: 3 }] },
       options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: v => 'Rp ' + Number(v).toLocaleString('id-ID') } } } } });

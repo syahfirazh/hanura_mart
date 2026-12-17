@@ -33,11 +33,11 @@ class SimpleXlsx
         if ($hasLogo) {
             $contentTypes .= '<Default Extension="png" ContentType="image/png"/>';
         }
-        $contentTypes .= '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+        $contentTypes .= '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.sheet.main+xml"/>'
+            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>'
+            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.styles+xml"/>';
         if ($hasLogo) {
-            $contentTypes .= '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+            $contentTypes .= '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-package.drawing+xml"/>';
         }
         $contentTypes .= '</Types>';
         $zip->addFromString('[Content_Types].xml', $contentTypes);
@@ -68,6 +68,7 @@ class SimpleXlsx
         $tableHeaderSpan = [];
         $summaryValueRows = [];
         $exampleRows = [];
+        $firstDataRows = [];
         $zebraDataRows = [];
 
         $inSummary = false;
@@ -113,7 +114,9 @@ class SimpleXlsx
 
             if (!$isBold && $ri >= 2) {
                 $joined = strtolower(implode(' ', array_map('strval', $row)));
-                if (str_contains($joined, 'contoh:')) {
+                if ($dataCounter === 0) {
+                    $firstDataRows[] = $ri;
+                } elseif (str_contains($joined, 'contoh:')) {
                     $exampleRows[] = $ri;
                 } elseif ($dataCounter % 2 === 1) {
                     $zebraDataRows[] = $ri;
@@ -130,12 +133,14 @@ class SimpleXlsx
         //   3 = Calibri 11 bold putih (#FFFFFF) -> Header Tabel
         //   4 = Calibri 11 bold (#14532D) -> Subjudul
         //   5 = Calibri 10.5 italic (#374151) -> Baris Contoh
+        //   6 = Calibri 11 bold (#78350F) -> Baris Urutan ke-1 (kontras & tidak sama dengan warna tabel)
         // Fills:
         //   0 = none
         //   1 = gray125
         //   2 = hijau tua (#14532D) -> Header Tabel
         //   3 = hijau lembut (#ECFDF5) -> Baris Contoh / Subjudul
         //   4 = zebra sangat lembut (#F8FAFC)
+        //   5 = krem keemasan lembut (#FEF3C7) -> Baris Urutan ke-1
         // Borders:
         //   0 = none
         //   1 = thin #CBD5E1
@@ -155,23 +160,27 @@ class SimpleXlsx
         //   11 = Contoh rata tengah (#ECFDF5, italic)
         //   12 = Teks rata tengah biasa (border tipis)
         //   13 = Teks rata tengah zebra (#F8FAFC, border tipis)
+        //   14 = Urutan ke-1 teks rata kiri (#FEF3C7, bold cokelat tua)
+        //   15 = Urutan ke-1 rata tengah (#FEF3C7, bold cokelat tua)
         $zip->addFromString('xl/styles.xml',
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            . '<fonts count="6">'
+            . '<fonts count="7">'
             . '<font><sz val="11"/><name val="Calibri"/><color rgb="FF1E293B"/></font>'
             . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF0F172A"/></font>'
             . '<font><b/><sz val="15"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
             . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>'
             . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF14532D"/></font>'
             . '<font><i/><sz val="10.5"/><name val="Calibri"/><color rgb="FF374151"/></font>'
+            . '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF78350F"/></font>'
             . '</fonts>'
-            . '<fills count="5">'
+            . '<fills count="6">'
             . '<fill><patternFill patternType="none"/></fill>'
             . '<fill><patternFill patternType="gray125"/></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FF14532D"/><bgColor indexed="64"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/><bgColor indexed="64"/></patternFill></fill>'
             . '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/><bgColor indexed="64"/></patternFill></fill>'
             . '</fills>'
             . '<borders count="3">'
             . '<border><left/><right/><top/><bottom/><diagonal/></border>'
@@ -191,7 +200,7 @@ class SimpleXlsx
             . '</border>'
             . '</borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="14">'
+            . '<cellXfs count="16">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
             . '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="3" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
@@ -206,6 +215,8 @@ class SimpleXlsx
             . '<xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            . '<xf numFmtId="0" fontId="6" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>'
+            . '<xf numFmtId="0" fontId="6" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '</cellXfs></styleSheet>');
 
         $colWidths = [];
@@ -251,10 +262,10 @@ class SimpleXlsx
 
         foreach ($normalizedRows as $ri => $row) {
             $r = $ri + 1;
-            $isBoldRow = in_array($ri, $boldRows, true);
             $isSectionTitle = in_array($ri, $sectionTitleRows, true);
             $isTableHeader = isset($tableHeaderSpan[$ri]);
             $isSummaryVal = in_array($ri, $summaryValueRows, true);
+            $isFirstData = in_array($ri, $firstDataRows, true);
             $isExample = in_array($ri, $exampleRows, true);
             $isZebra = in_array($ri, $zebraDataRows, true);
             $nonEmptyCount = count(array_filter($row, fn ($v) => $v !== null && $v !== ''));
@@ -298,16 +309,20 @@ class SimpleXlsx
 
                 if ($val === null || $val === '') {
                     if ($ri >= 3 && $nonEmptyCount > 0) {
-                        $emptyStyle = $isExample
-                            ? ($isCenterCol ? 11 : 10)
-                            : ($isZebra ? ($isCenterCol ? 13 : 8) : ($isCenterCol ? 12 : 0));
+                        $emptyStyle = $isFirstData
+                            ? ($isCenterCol ? 15 : 14)
+                            : ($isExample
+                                ? ($isCenterCol ? 11 : 10)
+                                : ($isZebra ? ($isCenterCol ? 13 : 8) : ($isCenterCol ? 12 : 0)));
                         $xml .= '<c r="' . $ref . '" s="' . $emptyStyle . '"/>';
                     }
                     continue;
                 }
 
                 if (is_int($val) || is_float($val)) {
-                    if ($isExample) {
+                    if ($isFirstData) {
+                        $numStyle = 15;
+                    } elseif ($isExample) {
                         $numStyle = 11;
                     } elseif ($isSummaryVal) {
                         $numStyle = 6;
@@ -326,6 +341,8 @@ class SimpleXlsx
                         $styleId = 4;
                     } elseif ($isSummaryVal && $ci === 0) {
                         $styleId = 7;
+                    } elseif ($isFirstData) {
+                        $styleId = $isCenterCol ? 15 : 14;
                     } elseif ($isExample) {
                         $styleId = $isCenterCol ? 11 : 10;
                     } elseif ($isZebra) {

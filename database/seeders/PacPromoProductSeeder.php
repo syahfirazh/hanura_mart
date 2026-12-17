@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Promotion;
+use App\Models\StockMovement;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
@@ -14,33 +15,47 @@ class PacPromoProductSeeder extends Seeder
     {
         $now = now();
 
-        // Pastikan kategori dasar tersedia
         $categories = [
-            'beras-serealia' => Category::firstOrCreate(
+            'beras-serealia' => Category::updateOrCreate(
                 ['slug' => 'beras-serealia'],
-                ['name' => 'Beras & Serealia', 'icon' => 'fa-wheat-awn']
+                [
+                    'name'        => 'Beras & Serealia',
+                    'icon'        => 'fa-wheat-awn',
+                    'description' => 'Beras berkualitas untuk kebutuhan harian keluarga.',
+                ]
             ),
-            'minyak-bumbu' => Category::firstOrCreate(
+            'minyak-bumbu' => Category::updateOrCreate(
                 ['slug' => 'minyak-bumbu'],
-                ['name' => 'Minyak & Bumbu', 'icon' => 'fa-bottle-droplet']
+                [
+                    'name'        => 'Minyak & Bumbu',
+                    'icon'        => 'fa-bottle-droplet',
+                    'description' => 'Minyak goreng, kecap, dan bumbu dapur.',
+                ]
             ),
-            'gula-pemanis' => Category::firstOrCreate(
+            'gula-pemanis' => Category::updateOrCreate(
                 ['slug' => 'gula-pemanis'],
-                ['name' => 'Gula & Pemanis', 'icon' => 'fa-cube']
+                [
+                    'name'        => 'Gula & Pemanis',
+                    'icon'        => 'fa-cube',
+                    'description' => 'Gula pasir dan gula aren.',
+                ]
             ),
-            'protein-lauk' => Category::firstOrCreate(
+            'protein-lauk' => Category::updateOrCreate(
                 ['slug' => 'protein-lauk'],
-                ['name' => 'Protein & Lauk', 'icon' => 'fa-egg']
+                [
+                    'name'        => 'Protein & Lauk',
+                    'icon'        => 'fa-egg',
+                    'description' => 'Telur dan lauk praktis.',
+                ]
             ),
         ];
 
-        // Buat / perbarui promo khusus PAC yang sedang berjalan
         $promoPac = Promotion::updateOrCreate(
             ['name' => 'Promo Borongan PAC Hemat'],
             [
                 'description' => 'Potongan harga khusus pengadaan paket kebutuhan pokok warga untuk koordinator PAC.',
-                'type'        => 'fixed', // 'fixed' (potongan rupiah) atau 'percent' (persen)
-                'value'       => 10000,   // potongan Rp 10.000 per item pada produk yang terhubung
+                'type'        => 'fixed',
+                'value'       => 10000,
                 'audience'    => 'pac',
                 'is_active'   => true,
                 'starts_at'   => $now->copy()->subDays(1),
@@ -50,7 +65,6 @@ class PacPromoProductSeeder extends Seeder
             ]
         );
 
-        // Daftar produk khusus PAC (sell_pac = true, sell_online = false)
         $pacProducts = [
             [
                 'sku'            => 'PAC-BRS-010',
@@ -83,7 +97,7 @@ class PacPromoProductSeeder extends Seeder
                 'unit'           => 'karung',
                 'category_key'   => 'gula-pemanis',
                 'price'          => 325000,
-                'discount_price' => null, // mengandalkan promo PAC yang terhubung
+                'discount_price' => null,
                 'stock'          => 120,
                 'min_stock'      => 15,
                 'description'    => 'Gula pasir bersih untuk paket sembako warga binaan PAC.',
@@ -106,8 +120,9 @@ class PacPromoProductSeeder extends Seeder
 
         foreach ($pacProducts as $item) {
             $category = $categories[$item['category_key']];
+            $initialStock = (int) $item['stock'];
 
-            $product = Product::updateOrCreate(
+            $product = Product::withTrashed()->updateOrCreate(
                 ['sku' => $item['sku']],
                 [
                     'category_id'    => $category->id,
@@ -117,20 +132,33 @@ class PacPromoProductSeeder extends Seeder
                     'unit'           => $item['unit'],
                     'price'          => $item['price'],
                     'discount_price' => $item['discount_price'],
-                    'stock'          => $item['stock'],
                     'min_stock'      => $item['min_stock'],
                     'is_active'      => true,
                     'sell_online'    => false,
                     'sell_offline'   => false,
                     'sell_pac'       => true,
                     'is_featured'    => true,
+                    'deleted_at'     => null,
                 ]
             );
+
+            if ($product->wasRecentlyCreated) {
+                $product->stock = $initialStock;
+                $product->save();
+
+                StockMovement::create([
+                    'product_id'   => $product->id,
+                    'type'         => 'initial',
+                    'quantity'     => $initialStock,
+                    'stock_before' => 0,
+                    'stock_after'  => $initialStock,
+                    'note'         => 'Stok awal PAC (seeder)',
+                ]);
+            }
 
             $productIds[] = $product->id;
         }
 
-        // Hubungkan semua produk PAC ke promo PAC di tabel pivot promotion_products
-        $promoPac->products()->syncWithoutDetaching($productIds);
+        $promoPac->products()->sync($productIds);
     }
 }

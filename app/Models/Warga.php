@@ -17,6 +17,7 @@ class Warga extends Model
         'nik_hash',
         'nik_last4',
         'phone',
+        'category',
         'source',
         'validation_status',
         'ktp_path',
@@ -58,6 +59,15 @@ class Warga extends Model
     public function getNikMaskedAttribute(): string
     {
         return Fmt::maskNik($this->nik_last4);
+    }
+
+    public function getCategoryLabelAttribute(): string
+    {
+        return match ($this->category) {
+            'personal'   => 'Personal / Pribadi',
+            'membership' => 'Keanggotaan',
+            default      => 'Masuk ke PAC',
+        };
     }
 
     public function getStatusLabelAttribute(): string

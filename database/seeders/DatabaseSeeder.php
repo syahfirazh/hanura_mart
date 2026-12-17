@@ -12,6 +12,8 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             RegionSeeder::class,
             UserSeeder::class,
+            CatalogSeeder::class,
+            PacPromoProductSeeder::class,
         ]);
     }
 }

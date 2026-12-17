@@ -10,6 +10,7 @@
     $roleName = $user->role->name;
     $P = \App\Support\Panel::for($roleName);
     $light = $roleName === 'pac';
+    $isAdminOrOwner = in_array(strtolower((string) $roleName), ['admin', 'owner'], true);
 @endphp
 <body class="overflow-x-hidden {{ $roleName === 'owner' ? 'bg-[#fbf7ea]' : '' }}">
     {{-- Overlay & sidebar (tetap menempel di kiri pada desktop, drawer di mobile) --}}
@@ -21,7 +22,7 @@
         <div>
             <div class="px-5 pt-5 pb-4 {{ $light ? '' : 'border-b border-white/10' }}">
                 <a href="{{ $P['home'] }}" class="block">
-                    @include('partials.brand', ['size' => 'md', 'dark' => !$light])
+                    @include('partials.brand', ['size' => 'md', 'dark' => !$light, 'forceHanura' => $isAdminOrOwner])
                 </a>
                 <div class="mt-3">
                     <span class="inline-flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] px-3 py-1.5 rounded-full {{ $P['chip'] }} {{ $roleName === 'owner' ? '' : 'text-white' }}">
