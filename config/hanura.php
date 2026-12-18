@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 return [
 
@@ -8,10 +8,10 @@ return [
     'tagline'  => env('STORE_TAGLINE', 'Gerai Pangan Nurani'),
     'logo'     => env('STORE_LOGO', 'img/brand/gpn.png'),
     'address'  => env('STORE_ADDRESS', 'Sukabumi, Jawa Barat'),
-    'phone'    => env('STORE_PHONE', '+62 831-8747-4308'),
+    'phone'    => env('STORE_PHONE', '+62 852-8410-3938'),
     'email'    => env('STORE_EMAIL', 'halo@geraipangannurani.id'),
     // Nomor WhatsApp admin / contact person (format internasional tanpa +)
-    'whatsapp' => env('STORE_WHATSAPP', '6283187474308'),
+    'whatsapp' => env('STORE_WHATSAPP', '6285284103938'),
 
     /* Checkout */
     'payment_expiry_minutes' => (int) env('PAYMENT_EXPIRY_MINUTES', 15),

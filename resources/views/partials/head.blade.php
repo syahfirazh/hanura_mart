@@ -1,4 +1,4 @@
-@php
+﻿@php
     $siteName = config('hanura.name', 'Gerai Pangan Nurani');
     $siteTagline = config('hanura.tagline', 'Gerai Pangan Nurani');
     $defaultLogo = asset(config('hanura.logo', 'img/brand/gpn.png'));
@@ -9,7 +9,7 @@
         : ($siteName . ' | ' . $siteTagline);
 
     $rawDesc = trim($__env->yieldContent('description'));
-    $metaDesc = $rawDesc ?: ($siteName . ' — belanja kebutuhan pokok hemat di Sukabumi: beras, minyak, gula, telur, dan lainnya. Pembelian eceran & borongan PAC.');
+    $metaDesc = $rawDesc ?: ($siteName . ' â€” belanja kebutuhan pokok hemat di Sukabumi: beras, minyak, gula, telur, dan lainnya. Pembelian eceran & borongan PAC.');
 
     $canonicalUrl = trim($__env->yieldContent('canonical')) ?: url()->current();
     $ogImage = trim($__env->yieldContent('og_image')) ?: $defaultLogo;
@@ -24,7 +24,7 @@
         'url' => url('/'),
         'logo' => $defaultLogo,
         'image' => $ogImage,
-        'telephone' => config('hanura.phone', '+62 831-8747-4308'),
+        'telephone' => config('hanura.phone', '+62 852-8410-3938'),
         'email' => config('hanura.email', 'halo@geraipangannurani.id'),
         'address' => [
             '@type' => 'PostalAddress',
