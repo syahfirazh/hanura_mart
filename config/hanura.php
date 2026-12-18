@@ -26,7 +26,7 @@ return [
         'acquirer'      => env('MIDTRANS_QRIS_ACQUIRER', 'gopay'),
     ],
 
-    /* WhatsApp Business Cloud API (Meta). driver: "log" (demo) atau "cloud" (sungguhan) */
+    /* WhatsApp gateway: driver "log" (demo), "fonnte" (aktif), atau "cloud" (Meta) */
     'whatsapp_api' => [
         'driver'          => env('WHATSAPP_DRIVER', 'log'),
         'token'           => env('WHATSAPP_TOKEN'),
@@ -37,6 +37,15 @@ return [
         // jeda antar pesan (detik) dan batas kirim per hari -> mencegah blokir/spam
         'gap_seconds'     => (int) env('WHATSAPP_GAP_SECONDS', 2),
         'daily_limit'     => (int) env('WHATSAPP_DAILY_LIMIT', 500),
+    ],
+
+    /* Konfigurasi Fonnte (perangkat 085284103938) */
+    'fonnte' => [
+        'url'          => env('FONNTE_API_URL', 'https://api.fonnte.com/send'),
+        'token'        => env('FONNTE_TOKEN'),
+        'country_code' => env('FONNTE_COUNTRY_CODE', '62'),
+        'delay_min'    => (int) env('FONNTE_DELAY_MIN', 2),
+        'delay_max'    => (int) env('FONNTE_DELAY_MAX', 5),
     ],
 
     /* OTP verifikasi riwayat pembelian. driver: "log" (OTP ditampilkan di log & layar demo) atau "whatsapp" */

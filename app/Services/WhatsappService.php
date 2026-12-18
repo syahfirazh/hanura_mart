@@ -19,14 +19,15 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * WhatsApp Business Cloud API (resmi Meta) dengan pemrosesan antrean,
+ * WhatsApp Gateway (Fonnte) dengan pemrosesan antrean,
  * dukungan Warga + Pelanggan Umum + PAC + Kontak Manual, dan opt-in / opt-out.
  */
 class WhatsappService
 {
     public function isLive(): bool
     {
-        return config('hanura.whatsapp_api.driver') === 'cloud';
+        $driver = (string) (config('hanura.whatsapp_api.driver') ?? env('WHATSAPP_DRIVER', 'log'));
+        return in_array($driver, ['fonnte', 'cloud'], true);
     }
 
     /**
@@ -222,11 +223,8 @@ class WhatsappService
             throw new \DomainException('Isi pesan atau unggah gambar terlebih dahulu.');
         }
 
-        if ($this->isLive()) {
-            $cfg = config('hanura.whatsapp_api');
-            if (empty($cfg['token']) || empty($cfg['phone_number_id']) || empty($cfg['template'])) {
-                throw new \DomainException('Konfigurasi WhatsApp Cloud API belum lengkap (WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE).');
-            }
+        if ($this->isLive() && $this->fonnteToken() === '') {
+            throw new \DomainException('Konfigurasi Fonnte belum lengkap (FONNTE_TOKEN kosong).');
         }
 
         $message = DB::transaction(function () use ($admin, $body, $path, $audience, $data) {
@@ -251,7 +249,13 @@ class WhatsappService
             return $m;
         });
 
-        foreach ($message->recipients()->orderBy('id')->get() as $r) {
+        $recipients = $message->recipients()->orderBy('id')->get();
+        $gap = max(0, (int) (config('hanura.whatsapp_api.gap_seconds') ?? env('WHATSAPP_GAP_SECONDS', 2)));
+
+        foreach ($recipients as $index => $r) {
+            if ($index > 0 && $this->isLive() && $gap > 0) {
+                sleep($gap);
+            }
             try {
                 $this->deliver($r);
             } catch (\Throwable $e) {
@@ -282,7 +286,7 @@ class WhatsappService
             return;
         }
 
-        $limit = (int) config('hanura.whatsapp_api.daily_limit', 500);
+        $limit = (int) (config('hanura.whatsapp_api.daily_limit') ?? env('WHATSAPP_DAILY_LIMIT', 500));
         $sentToday = WhatsappRecipient::whereIn('status', ['sent', 'simulated'])->whereDate('sent_at', today())->count();
         if ($sentToday >= $limit) {
             $this->finish($r, 'skipped', "Batas kirim harian ({$limit}) tercapai.");
@@ -299,53 +303,41 @@ class WhatsappService
             return;
         }
 
-        $cfg = config('hanura.whatsapp_api');
-        $version = $cfg['version'] ?? 'v21.0';
-        $phoneNumberId = $cfg['phone_number_id'];
-        $param = Str::limit(trim(preg_replace('/\s+/', ' ', $text)), 1000, '');
-
-        $template = [
-            'name'       => $cfg['template'],
-            'language'   => ['code' => $cfg['language'] ?? 'id'],
-            'components' => [],
-        ];
-        if ($m->image_path) {
-            $template['components'][] = [
-                'type'       => 'header',
-                'parameters' => [[
-                    'type'  => 'image',
-                    'image' => ['link' => asset('storage/' . $m->image_path)],
-                ]],
-            ];
+        $token = $this->fonnteToken();
+        if ($token === '') {
+            throw new \DomainException('FONNTE_TOKEN belum dikonfigurasi.');
         }
-        $template['components'][] = [
-            'type'       => 'body',
-            'parameters' => [[
-                'type' => 'text',
-                'text' => $param,
-            ]],
+
+        $payload = [
+            'target'      => $this->fonnteTarget($r->phone),
+            'countryCode' => (string) env('FONNTE_COUNTRY_CODE', '62'),
+            'delay'       => $this->fonnteDelay(),
         ];
 
-        $res = Http::withToken((string) $cfg['token'])
-            ->acceptJson()
-            ->asJson()
-            ->timeout(20)
-            ->post("https://graph.facebook.com/{$version}/{$phoneNumberId}/messages", [
-                'messaging_product' => 'whatsapp',
-                'recipient_type'    => 'individual',
-                'to'                => $r->phone,
-                'type'              => 'template',
-                'template'          => $template,
-            ]);
+        if ($text !== '') {
+            $payload['message'] = $text;
+        }
+        if ($m->image_path) {
+            $payload['url'] = asset('storage/' . $m->image_path);
+        }
 
-        if ($res->successful()) {
-            $this->finish($r, 'sent', Str::limit($res->body(), 500, ''));
+        $res = Http::withHeaders(['Authorization' => $token])
+            ->asForm()
+            ->timeout(25)
+            ->post($this->fonnteUrl(), $payload);
+
+        $bodyStr = (string) $res->body();
+        $json = $res->json();
+        $fonnteOk = is_array($json) ? (bool) ($json['status'] ?? false) : false;
+
+        if ($res->successful() && $fonnteOk) {
+            $this->finish($r, 'sent', Str::limit($bodyStr, 500, ''));
             return;
         }
         if ($res->status() >= 500 || $res->status() === 429) {
-            throw new \RuntimeException('WhatsApp API sementara bermasalah: HTTP ' . $res->status());
+            throw new \RuntimeException('Fonnte API sementara bermasalah: HTTP ' . $res->status());
         }
-        $this->finish($r, 'failed', Str::limit($res->body(), 500, ''));
+        $this->finish($r, 'failed', Str::limit($bodyStr !== '' ? $bodyStr : ('HTTP ' . $res->status()), 500, ''));
     }
 
     public function markFailed(WhatsappRecipient $r, string $reason): void
@@ -371,31 +363,40 @@ class WhatsappService
     public function sendOtp(string $phone, string $code, string $fallbackText): void
     {
         $to = Fmt::normalizePhone($phone);
+        $message = $fallbackText !== '' ? $fallbackText : "{$code} adalah kode verifikasi Gerai Pangan Nurani Anda.";
+
         if (!$this->isLive()) {
             Log::info("[OTP-DEMO] {$to}: {$code}");
             NotificationLog::create(['type' => 'otp', 'to' => $to, 'message' => 'OTP (demo) dibuat.', 'status' => 'simulated']);
             return;
         }
-        $cfg = config('hanura.whatsapp_api');
-        $version = $cfg['version'] ?? 'v21.0';
-        $phoneNumberId = $cfg['phone_number_id'];
-        $res = Http::withToken((string) $cfg['token'])
-            ->acceptJson()
-            ->asJson()
+
+        $token = $this->fonnteToken();
+        if ($token === '') {
+            NotificationLog::create(['type' => 'otp', 'to' => $to, 'message' => 'FONNTE_TOKEN kosong.', 'status' => 'failed']);
+            throw new \DomainException('Kode verifikasi gagal dikirim. Coba lagi beberapa saat.');
+        }
+
+        $res = Http::withHeaders(['Authorization' => $token])
+            ->asForm()
             ->timeout(20)
-            ->post("https://graph.facebook.com/{$version}/{$phoneNumberId}/messages", [
-                'messaging_product' => 'whatsapp',
-                'recipient_type'    => 'individual',
-                'to'                => $to,
-                'type'              => 'template',
-                'template'          => [
-                    'name'       => env('WHATSAPP_OTP_TEMPLATE', 'otp_gpn'),
-                    'language'   => ['code' => $cfg['language'] ?? 'id'],
-                    'components' => [['type' => 'body', 'parameters' => [['type' => 'text', 'text' => $code]]]],
-                ],
+            ->post($this->fonnteUrl(), [
+                'target'      => $this->fonnteTarget($to),
+                'message'     => $message,
+                'countryCode' => (string) env('FONNTE_COUNTRY_CODE', '62'),
             ]);
-        NotificationLog::create(['type' => 'otp', 'to' => $to, 'message' => 'OTP dikirim via WhatsApp API.', 'status' => $res->successful() ? 'sent' : 'failed']);
-        if (!$res->successful()) {
+
+        $json = $res->json();
+        $ok = $res->successful() && (is_array($json) ? (bool) ($json['status'] ?? false) : true);
+
+        NotificationLog::create([
+            'type'    => 'otp',
+            'to'      => $to,
+            'message' => 'OTP dikirim via Fonnte.',
+            'status'  => $ok ? 'sent' : 'failed',
+        ]);
+
+        if (!$ok) {
             throw new \DomainException('Kode verifikasi gagal dikirim. Coba lagi beberapa saat.');
         }
     }
@@ -406,5 +407,31 @@ class WhatsappService
             'type' => $type, 'to' => $phone ? Fmt::normalizePhone($phone) : null,
             'message' => Str::limit($message, 500, ''), 'status' => 'logged',
         ]);
+    }
+
+    protected function fonnteUrl(): string
+    {
+        return (string) (config('services.fonnte.url') ?? env('FONNTE_API_URL', 'https://api.fonnte.com/send'));
+    }
+
+    protected function fonnteToken(): string
+    {
+        return trim((string) (config('services.fonnte.token') ?? env('FONNTE_TOKEN', '')));
+    }
+
+    protected function fonnteTarget(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone);
+        if (str_starts_with($digits, '0')) {
+            $digits = '62' . substr($digits, 1);
+        }
+        return $digits;
+    }
+
+    protected function fonnteDelay(): string
+    {
+        $min = max(1, (int) (config('services.fonnte.delay_min') ?? env('FONNTE_DELAY_MIN', 2)));
+        $max = max($min, (int) (config('services.fonnte.delay_max') ?? env('FONNTE_DELAY_MAX', 5)));
+        return "{$min}-{$max}";
     }
 }
